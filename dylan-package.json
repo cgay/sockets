@@ -1,0 +1,14 @@
+{
+    "dependencies": [
+        "uncommon-dylan"
+    ],
+    "dev-dependencies": [ "testworks" ],
+    "description": "YOUR DESCRIPTION HERE",
+    "name": "sockets",
+    "version": "0.1.0",
+    "url": "https://github.com/cgay/sockets",
+    "keywords": [ ],
+    "contact": "https://github.com/cgay/sockets/issues",
+    "license": "",
+    "license-url": ""
+}
