@@ -3,25 +3,23 @@ Module: low-level-echo-client
 
 define function main ()
   let args = application-arguments();
-  if (args.size ~== 2)
-    error("usage: echo-client HOST-OR-ADDRESS PORT");
+  if (~member?(args.size, #[1, 2]))
+    format-out("""
+               Usage: %s address [port]
+
+               Address may be a host name, an IP address, or a unix socket pathname.
+               If port is not supplied one will be chosen automatically.
+
+               """, application-name());
+    exit-application(2);
   end;
-  let host = args[0];
-  let port = string-to-integer(args[1]);
-  // TODO: resolve host and try all addresses.  This will be wrong if a host name is
-  // supplied and the address chosen is IPv6.
-  let address-family
-    = if (member?(':', host))
-        $af-inet6
-      else
-        $af-inet
-      end;
-  let sock-fd = socket(address-family, $sock-stream, 0);
-  let server-address = make(<socket-address>,
-                            ip-address: host,
-                            port: port);
-  connect(sock-fd, server-address);
-  format-out("Connected to %s\n", server-address);
+  let port = iff(args.size > 1,
+                 string-to-integer(args[1]),
+                 0);
+  let addr = make(<socket-address>, string: args[0], port: port);
+  let sock-fd = socket(addr.address-family, $sock-stream, $af-unspec);
+  connect(sock-fd, addr);
+  format-out("Connected to %s\n", host-port-string(addr));
   force-out();
   let buffer = make(<byte-string>, size: 16384);
   iterate loop ()

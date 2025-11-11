@@ -1,22 +1,16 @@
-Module:       dylan-user
-Copyright:    Original Code is Copyright (c) 1995-2004 Functional Objects, Inc.
-              All rights reserved.
-License:      See License.txt in this distribution for details.
-Warranty:     Distributed WITHOUT WARRANTY OF ANY KIND
+Module: dylan-user
 
-define library echo-server
-  use common-dylan;
+define library high-level-echo-server
   use io;
   use sockets;
-
-  export
-    echo-server;
+  use uncommon-dylan;
 end library;
 
-define module echo-server
-  use common-dylan;
+define module high-level-echo-server
   use format-out;
   use sockets;
   use streams;
   use threads;
+  use uncommon-dylan;
+  use uncommon-utils;
 end module;

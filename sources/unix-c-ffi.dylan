@@ -2,10 +2,45 @@ Module: sockets-impl
 
 // TODO: non-Darwin platform differences
 
-// Note: as I (cgay) understand it, all of these C data structures operate on network
-// addresses in network byte order. Meaning, for example, that if an IPv4 address is
-// encoded into a uint32_t then 0.0.0.1 will be encoded as 0x01000000 (big endian).  In
-// general we avoid needing to manage that by using inet_ntop and similar functions.
+// This code was originally written using the macOS 15.5 SDK C header files and
+// https://pubs.opengroup.org/onlinepubs/9799919799/idx/networking.html as references.
+
+// --------------------------------------------------------------------------------
+// Address resolution interfaces
+
+define c-function c-inet-ntop
+  c-name: "inet_ntop";
+  parameter af  :: <c-int>;
+  parameter src :: <c-void*>;
+  parameter dst :: <c-char*>;
+  parameter len :: <socklen-t>;
+  result buffer :: <c-char*>;   // NULL = error
+end c-function;
+
+define c-function c-inet-pton
+  c-name: "inet_pton";
+  parameter af  :: <c-int>;
+  parameter src :: <c-char*>;
+  parameter dst :: <c-char*>;
+  result status :: <c-int>;     // 1 = success, 0 = src invalid, -1 = af unknown
+end c-function;
+
+// https://pubs.opengroup.org/onlinepubs/9799919799/functions/htonl.html
+
+define c-function c-htons       // host to network short
+  c-name: "htons";
+  parameter hostshort :: <c-unsigned-short>;
+  result netshort :: <c-unsigned-short>;
+end c-function;
+
+define c-function c-ntohs       // network to host short
+  c-name: "ntohs";
+  parameter hostshort :: <c-unsigned-short>;
+  result netshort :: <c-unsigned-short>;
+end c-function;
+
+// --------------------------------------------------------------------------------
+// Sockets interfaces
 
 define constant <bytes> = type-union(<byte-vector>, <byte-string>);
 
@@ -23,11 +58,10 @@ end;
 define constant $somaxconn = 128;
 
 define enum address-family ()
-  $af-inet  =  2 "AF_INET";
-  $af-inet6 = 30 "AF_INET6";  // TODO: 10 on Linux
-
-  // TODO: AF_UNIX. Others too?  As yet unsure how many of the more esoteric networking
-  //       protocols we should support.
+  $af-unspec = 0  "AF_UNSPEC";
+  $af-unix   = 1  "AF_UNIX";
+  $af-inet   = 2  "AF_INET";
+  $af-inet6  = 30 "AF_INET6";  // TODO: 10 on Linux
 end enum;
 
 define enum socket-type ()
@@ -38,25 +72,9 @@ define enum socket-type ()
   $sock-seqpacket = 5 "SOCK_SEQPACKET"; // Sequenced package stream
 end enum;
 
-define enum socket-protocols ()
-  $protocol-unspecified = 0;
-end enum;
-
 define constant <socklen-t>  = <c-unsigned-int>; // 32 bits
 define constant <socklen-t*> = <c-unsigned-int*>;
 
-/*
-struct addrinfo {
-	int	ai_flags;	/* AI_PASSIVE, AI_CANONNAME, AI_NUMERICHOST */
-	int	ai_family;	/* PF_xxx */
-	int	ai_socktype;	/* SOCK_xxx */
-	int	ai_protocol;	/* 0 or IPPROTO_xxx for IPv4 and IPv6 */
-	socklen_t ai_addrlen;	/* length of ai_addr */
-	char	*ai_canonname;	/* canonical name for hostname */
-	struct	sockaddr *ai_addr;	/* binary address */
-	struct	addrinfo *ai_next;	/* next structure in linked list */
-};
-*/
 define c-struct <addrinfo>
   slot ai-flags :: <c-int>;
   slot ai-family :: <c-int>;
@@ -91,7 +109,6 @@ define c-function c-freeaddrinfo
   parameter ai :: <addrinfo*>;
 end c-function;
 
-// https://pubs.opengroup.org/onlinepubs/9799919799/functions/socket.html
 define c-function c-socket
   c-name: "socket";
   parameter address-family :: <c-int>;
@@ -116,25 +133,6 @@ define c-function c-close
   result status :: <c-int>;     // 0 = success
 end c-function;
 
-/*
-struct __sockaddr_header {
-	__uint8_t           sa_len;
-	sa_family_t         sa_family;
-};
-*/
-// Shared socket address fields.
-// define c-struct <sockaddr-header>
-//   slot sa-len :: <c-unsigned-char>;
-//   slot sa-family :: <c-unsigned-char>;
-// end c-struct;
-
-/*
-struct sockaddr {
-	__uint8_t       sa_len;         /* total length */
-	sa_family_t     sa_family;      /* [XSI] address family */
-	char            sa_data[14];    /* [XSI] addr value */
-};
-*/
 define c-struct <sockaddr>
         slot sa-len    :: <c-unsigned-char>;
         slot sa-family :: <c-unsigned-char>;
@@ -145,15 +143,50 @@ end c-struct;
 // TODO: remove this
 ignorable(sa-len, sa-family, sa-data, sa-len-setter, sa-family-setter, sa-data-setter);
 
-/* Darwin:
-struct sockaddr_storage {
-	__uint8_t       ss_len;         /* address length = 1 */
-	sa_family_t     ss_family;      /* [XSI] address family = 1 */
-	char                    __ss_pad1[_SS_PAD1SIZE]; // = 6
-	__int64_t       __ss_align;     /* force structure storage alignment */ = 8
-	char                    __ss_pad2[_SS_PAD2SIZE]; 128 - 1 - 1 - 6 - 8
-};
-*/
+define constant $sun-path-size = 104;
+
+define c-struct <sockaddr-un>
+        slot sun-len    :: <c-unsigned-char>;
+        slot sun-family :: <c-unsigned-char>;
+  array slot %sun-path   :: <c-char>, length: $sun-path-size, address-getter: sun-path*;
+  pointer-type-name: <sockaddr-un*>;
+end c-struct;
+
+// TODO: remove this
+ignorable(sun-len, sun-family, sun-path, sun-len-setter, sun-family-setter);
+
+// TODO: use copy-bytes!, which I noticed after writing this.
+define function sun-path (sun :: <sockaddr-un*>) => (path :: <string>)
+  let path = make(<byte-string>, size: $sun-path-size, fill: '\0');
+  iterate loop (i = 0)
+    if (i == $sun-path-size)
+      socket-error("UNIX socket path not terminated");
+    else
+      let ch = %sun-path(sun, i);
+      if (ch == 0)
+        copy-sequence(path, end: i)
+      else
+        path[i] := as(<character>, ch);
+        loop(i + 1)
+      end
+    end
+  end iterate
+end function;
+
+define function sun-path-setter
+    (path :: <string>, sun :: <sockaddr-un*>) => (path :: <string>)
+  if (path.size + 1 > $sun-path-size)
+    socket-error("UNIX socket path too long (max %d bytes)", $sun-path-size);
+  end;
+  for (ch in path,
+       i from 0 below $sun-path-size)
+    %sun-path(sun, i) := as(<integer>, path[i]);
+  finally
+    %sun-path(sun, i) := 0;
+  end;
+  path
+end function;
+
 define c-struct <sockaddr-storage>
         slot ss-len    :: <c-unsigned-char>; // __uint8_t
         slot ss-family :: <c-unsigned-char>; // sa_family_t
@@ -161,18 +194,11 @@ define c-struct <sockaddr-storage>
   pointer-type-name: <sockaddr-storage*>;
 end c-struct;
 
+// TODO: remove this
+ignorable(ss-len, ss-family, ss-pad1, ss-len-setter, ss-family-setter, ss-pad1-setter);
 
 define constant <in-port-t> = <c-unsigned-short>;
 
-/*
-struct sockaddr_in {
-	__uint8_t       sin_len;
-	sa_family_t     sin_family;
-	in_port_t       sin_port;
-	struct  in_addr sin_addr; // uint32 in network byte order
-	char            sin_zero[8];
-};
-*/
 // The C IPv4 address structure.
 define c-struct <sockaddr-in>
         slot sin-len    :: <c-unsigned-char>;
@@ -187,24 +213,6 @@ end c-struct;
 ignorable(sin-len, sin-family, sin-port, sin-addr, sin-zero,
           sin-len-setter, sin-family-setter, sin-port-setter, sin-addr-setter, sin-zero-setter);
 
-/*
-typedef struct in6_addr {
-	union {
-		__uint8_t   __u6_addr8[16];
-		__uint16_t  __u6_addr16[8];
-		__uint32_t  __u6_addr32[4];
-	} __u6_addr;                    /* 128-bit IP6 address */
-} in6_addr_t;
-
-struct sockaddr_in6 {
-	__uint8_t       sin6_len;       /* length of this struct(sa_family_t) */
-	sa_family_t     sin6_family;    /* AF_INET6 (sa_family_t) */
-	in_port_t       sin6_port;      /* Transport layer port # (in_port_t) */
-	__uint32_t      sin6_flowinfo;  /* IP6 flow information */
-	struct in6_addr sin6_addr;      /* IP6 address */
-	__uint32_t      sin6_scope_id;  /* scope zone index */
-};
-*/
 // The C IPv6 address structure.
 define c-struct <sockaddr-in6>
         slot sin6-len      :: <c-unsigned-char>;
@@ -219,50 +227,6 @@ end c-struct;
 ignorable(sin6-len, sin6-family, sin6-port, sin6-flowinfo, sin6-addr, sin6-scope-id,
           sin6-len-setter, sin6-family-setter, sin6-port-setter, sin6-flowinfo-setter, sin6-addr-setter, sin6-scope-id-setter);
 
-define c-function c-inet-ntop
-  c-name: "inet_ntop";
-  parameter af  :: <c-int>;
-  parameter src :: <c-void*>;
-  parameter dst :: <c-char*>;
-  parameter len :: <socklen-t>;
-  result buffer :: <c-char*>;   // NULL = error
-end c-function;
-
-define c-function c-inet-pton
-  c-name: "inet_pton";
-  parameter af  :: <c-int>;
-  parameter src :: <c-char*>;
-  parameter dst :: <c-char*>;
-  result status :: <c-int>;     // 1 = success, 0 = src invalid, -1 = af unknown
-end c-function;
-
-// https://pubs.opengroup.org/onlinepubs/9799919799/functions/htonl.html
-
-define c-function c-htons       // host to network short
-  c-name: "htons";
-  parameter hostshort :: <c-unsigned-short>;
-  result netshort :: <c-unsigned-short>;
-end c-function;
-
-define c-function c-ntohs       // network to host short
-  c-name: "ntohs";
-  parameter hostshort :: <c-unsigned-short>;
-  result netshort :: <c-unsigned-short>;
-end c-function;
-
-define c-function c-htonl       // host to network long
-  c-name: "htonl";
-  parameter hostshort :: <c-unsigned-long>; // uint32_t, we hope
-  result netshort :: <c-unsigned-short>;    // uint32_t
-end c-function;
-
-define c-function c-ntohl       // network to host long
-  c-name: "ntohl";
-  parameter hostshort :: <c-unsigned-long>; // uint32_t, we hope
-  result netshort :: <c-unsigned-short>;    // uint32_t
-end c-function;
-
-// int bind(int socket, const struct sockaddr *address, socklen_t address_len);
 define c-function c-bind
   c-name: "bind";
   parameter sock-fd     :: <c-int>;
@@ -279,7 +243,6 @@ define c-function c-accept
   result peer-fd :: <c-int>;    // -1 = error
 end c-function;
 
-// ssize_t recv(int socket, void *buffer, size_t length, int flags);
 define c-function c-recv
   c-name: "recv";
   parameter sock-fd :: <c-int>;
@@ -289,7 +252,6 @@ define c-function c-recv
   result nbytes :: <c-ssize-t>;
 end c-function;
 
-// ssize_t send(int socket, const void *buffer, size_t length, int flags);
 define c-function c-send
   c-name: "send";
   parameter sock-fd :: <c-int>;
@@ -304,5 +266,26 @@ define c-function c-connect
   parameter sock-fd :: <c-int>;
   parameter sockaddr :: <sockaddr*>;
   parameter address_len :: <socklen-t>;
+  result status :: <c-int>;
+end c-function;
+
+// --------------------------------------------------------------------------------
+// Error interfaces
+
+define c-function c-errno
+  c-name: "sockets_errno";
+  result errnum :: <c-int>;
+end c-function;
+
+define c-function c-h-errno
+  c-name: "sockets_h_errno";
+  result errnum :: <c-int>;
+end c-function;
+
+define c-function c-strerror-r
+  c-name: "strerror_r";
+  parameter errnum :: <c-int>;
+  parameter strerrbuf :: <c-string>;
+  parameter buflen :: <c-size-t>;
   result status :: <c-int>;
 end c-function;

@@ -12,44 +12,52 @@ define library sockets
     sockets-impl;
 end library;
 
+// This module is separated out so that its names can be exported from both sockets and
+// posix-sockets without conflict. That way users don't have to use it explicitly.
 define module socket-addresses
   create
     <socket-address>,
-    <ipv4-socket-address>,
-    <ipv6-socket-address>,
-    socket-address-ip-address,
-    socket-address-port,
-    socket-address-host,
-    socket-address-string;
+      address-string,
+      address-family,
+      <ip-address>,
+        address-port,
+        <ipv4-address>,
+        <ipv6-address>,
+          address-zone,
+        <host-address>,
+          host-name,
+          host-addresses,
+      <unix-address>,
+        address-path,
+    host-port-string,
+    resolve-host;
 end module;
 
 // Low-level POSIX socket interface. This provides a slightly higher-level API than
-// direct C-FFI calls in that there is no need to handle sockaddr structs directly.
-// Instead it accepts and returns presentation addresses (i.e., strings).
+// direct C-FFI calls:
+//
+// (1) It signals errors instead of returning -1 or other integer error value.
+// (2) It accepts and returns <socket-address> objects instead of requiring the use of
+//     <sockaddr*> et al.
 define module posix-sockets
   use socket-addresses, export: all;
 
   create
-    $af-inet, $af-inet6,
+    $af-unspec, $af-unix, $af-inet, $af-inet6,
     $sock-stream, $sock-dgram, $sock-raw, $sock-seqpacket,
-    $protocol-unspecified,
     $somaxconn,
 
-    accept,
+    posix-accept,               // conflicts with accept:sockets. FIXME
     bind,
     connect,
     listen,
     recv,
-    recvfrom,
     send,
     socket;
 
-/*
-    accept()
+/* Unimplemented POSIX calls:
     accept4()
-    bind()
     close()
-    connect()
     fcntl()
     freeaddrinfo()
     getaddrinfo()
@@ -57,26 +65,36 @@ define module posix-sockets
     getpeername()
     getsockname()
     getsockopt()
-    listen()
     poll()
     ppoll()
     pselect()
     read()
-    recv()
     recvfrom()
     recvmsg()
     select()
-    send()
     sendmsg()
     sendto()
     setsockopt()
     shutdown()
     sockatmark()
-    socket()
     socketpair()
     write()
+
+    endhostent()
+    endnetent()
+    endprotoent()
+    endservent()
+    getnetbyaddr()
+    getprotobynumber()
+    getservbyport()
+    inet_addr()
+    inet_ntoa()
+    sethostent()
+    setnetent()
+    setprotoent()
+    setservent()
 */
-end module;
+end module posix-sockets;
 
 // High-level socket interface
 define module sockets
@@ -90,18 +108,19 @@ define module sockets
     <udp-client-socket>,
     <udp-server-socket>,
 
-    <socket-error>,
-    <invalid-ip-address>,
+    socket-address,
+    socket-descriptor,
 
-    local-host,
-    local-port,
-    remote-host,
-    remote-port;
-end module;
+    accept,
+
+    <socket-error>,
+    <invalid-ip-address>;
+end module sockets;
 
 define module sockets-impl
   use socket-addresses;
-  use posix-sockets;
+  use posix-sockets,
+    rename: { accept => %accept };
   use sockets;
 
   use c-ffi;

@@ -14,7 +14,7 @@ end test;
 define test test-c-socket ()
   let sock = #f;
   block ()
-    sock := c-socket($af-inet, $sock-stream, $protocol-unspecified);
+    sock := c-socket($af-inet, $sock-stream, $af-unspec);
     assert-false(sock == -1);
   cleanup
     sock & c-close(sock);
@@ -25,7 +25,7 @@ end test;
 define test test-c-bind ()
   let sock :: <integer> = -1;
   block ()
-    sock := c-socket($af-inet, $sock-stream, $protocol-unspecified);
+    sock := c-socket($af-inet, $sock-stream, $af-unspec);
     assert-false(sock == -1);
 
     let in-addr = something;
@@ -42,7 +42,7 @@ end test;
 define test test-c-listen ()
   let sock :: <integer> = -1;
   block ()
-    sock := c-socket($af-inet, $sock-stream, $protocol-unspecified);
+    sock := c-socket($af-inet, $sock-stream, $af-unspec);
     assert-false(sock == -1);
     let status = c-listen(sock, 0);
     assert-equal(0, status);

@@ -3,27 +3,27 @@ Module: low-level-echo-server
 
 define function main ()
   let args = application-arguments();
-  if (args.size ~== 2)
-    error("usage: echo-server HOST-OR-ADDRESS PORT");
+  if (~member?(args.size, #[1, 2]))
+    format-out("""
+               Usage: %s address [port]
+
+               Address may be a host name, an IP address, or a unix socket pathname.
+               If port is not supplied one will be chosen automatically.
+
+               """, application-name());
+    exit-application(2);
   end;
-  let host = args[0];
-  let port = string-to-integer(args[1]);
-  // TODO: resolve host and try all addresses.  This will be wrong if a host name is
-  // supplied and the address chosen is IPv6.
-  let address-family
-    = if (member?(':', host))
-        $af-inet6
-      else
-        $af-inet
-      end;
-  let server-fd = socket(address-family, $sock-stream, 0);
-  let local-address = make(<socket-address>,
-                           ip-address: host,
-                           port: port);
-  bind(server-fd, local-address);
+  let port = iff(args.size > 1,
+                 string-to-integer(args[1]),
+                 0);
+  let addr = make(<socket-address>, string: args[0], port: port);
+  let server-fd = socket(addr.address-family, $sock-stream, $af-unspec);
+  bind(server-fd, addr);
   listen(server-fd, backlog: 10);
-  let (peer-fd, peer-address) = accept(server-fd);
-  format-out("Connection accepted from %s\n", peer-address);
+  format-out("Waiting for connections on %s\n", host-port-string(addr));
+  force-out();
+  let (peer-fd, peer-addr) = posix-accept(server-fd);
+  format-out("Connection accepted from %s.\n", host-port-string(peer-addr));
   force-out();
   // TODO: start a thread per connection
   let buffer = make(<byte-string>, size: 16384);

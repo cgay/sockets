@@ -1,47 +1,54 @@
-Module:       echo-server
-Synopsis:     Simple echo server example sockets code
-Copyright:    Original Code is Copyright (c) 1995-2004 Functional Objects, Inc.
-              All rights reserved.
-License:      See License.txt in this distribution for details.
-Warranty:     Distributed WITHOUT WARRANTY OF ANY KIND
-
-
-define constant $echo-port = 7;
+Module: high-level-echo-server
 
 // Loop starting a responder in a new thread for each peer that connects.
-define function echo-server () => ()
-  let server-socket = #f;
+define function main ()
+  let args = application-arguments();
+  if (~member?(args.size, #[1, 2]))
+    format-out("""
+               Usage: %s address [port]
+
+               Address may be a host name, an IP address, or a unix socket pathname.
+               If port is not supplied one will be chosen automatically.
+
+               """, application-name());
+    exit-application(2);
+  end;
+  let port = iff(args.size > 1,
+                 string-to-integer(args[1]),
+                 0);
+  let addr = make(<socket-address>, string: args[0], port: port);
+  let sock = #f;
   block ()
-    server-socket := make(<tcp-server-socket>, port: $echo-port);
+    sock := make(<tcp-server-socket>, address: addr, port: port);
     while (#t)
-      let peer-socket = accept(server-socket);
-      make(<thread>, function: curry(echo-lines-from, peer-socket));
+      let (peer-socket, peer-addr) = accept(sock);
+      format-out("New connection from %s\n", host-port-string(peer-addr));
+      make(<thread>,
+           function: curry(echo-lines-from, peer-socket, peer-addr));
     end;
   cleanup
-    server-socket & close(server-socket);
+    sock & close(sock);
   end;
 end function;
 
 // Loop echoing lines read from the peer until the peer closes the socket.
-define function echo-lines-from (peer-socket :: <tcp-socket>)
-  let host = peer-socket.remote-host.host-name;
-  let port = peer-socket.remote-port;
+define function echo-lines-from
+    (peer-socket :: <tcp-client-socket>, peer-addr)
   block ()
-    format-out("Responding to client at %s port: %d\n", host, port);
-    iterate loop (line = read-line(peer-socket, on-end-of-stream: #f))
-      if (line)
-        format-out("Echoing: %s\n", line);
-        write-line(peer-socket, line);
-        loop(read-line(peer-socket, on-end-of-stream: #f));
+    iterate loop ()
+      let data = read-bytes(peer-socket);
+      if (data.size > 0)
+        let line = as(<byte-string>, data);
+        format-out("Received: %s\n", line);
+        write-bytes(peer-socket, line, flush?: #t);
+        loop();
       end;
     end;
   cleanup
     close(peer-socket);
-    format-out("Connection to %s port: %d closed\n", host, port);
   exception (err :: <socket-error>)
-    close(peer-socket, abort?: #t);
-    format-out("Connection to %s port: %d aborted\n", host, port);
-  end block;
+    close(peer-socket, abort?: #t); // close without flushing buffers
+  end;
 end function;
 
-echo-server();
+main()

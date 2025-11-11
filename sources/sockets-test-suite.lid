@@ -1,5 +1,7 @@
 Library: sockets-test-suite
-Files: sockets-test-suite-library
-       unix-c-ffi-tests
-       posix-sockets-tests
 Target-type: dll
+Files: sockets-test-suite-library
+       posix-sockets-tests
+       addresses-tests
+       tcp-sockets-tests
+       udp-sockets-tests
