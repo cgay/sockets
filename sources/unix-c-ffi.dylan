@@ -88,7 +88,7 @@ define c-struct <addrinfo>
 end c-struct;
 
 // TODO: remove this
-ignorable(ai-flags, ai-family, ai-socktype, ai-protocol, ai-addrlen, ai-canonname, ai-addr, ai-next,
+ignore(ai-flags, ai-family, ai-socktype, ai-protocol, ai-addrlen, ai-canonname, ai-addr, ai-next,
           ai-flags-setter, ai-family-setter, ai-socktype-setter, ai-protocol-setter, ai-addrlen-setter,
           ai-canonname-setter, ai-addr-setter, ai-next-setter);
 
@@ -103,11 +103,17 @@ define c-function c-getaddrinfo
   result status :: <c-int>;     // 0 = success
 end c-function;
 
+// TODO: unignore
+ignore(c-getaddrinfo);
+
 // Frees the entire linked list of addrinfos returned from c-getaddrinfo.
 define c-function c-freeaddrinfo
   c-name: "freeaddrinfo";
   parameter ai :: <addrinfo*>;
 end c-function;
+
+// TODO: unignore
+ignore(c-freeaddrinfo);
 
 define c-function c-socket
   c-name: "socket";
@@ -133,6 +139,9 @@ define c-function c-close
   result status :: <c-int>;     // 0 = success
 end c-function;
 
+// TODO: unignore
+ignore(c-close);
+
 define c-struct <sockaddr>
         slot sa-len    :: <c-unsigned-char>;
         slot sa-family :: <c-unsigned-char>;
@@ -140,20 +149,18 @@ define c-struct <sockaddr>
   pointer-type-name: <sockaddr*>;
 end c-struct;
 
-// TODO: remove this
-ignorable(sa-len, sa-family, sa-data, sa-len-setter, sa-family-setter, sa-data-setter);
+ignore(sa-len, sa-data, sa-len-setter, sa-family-setter, sa-data-setter);
 
 define constant $sun-path-size = 104;
 
 define c-struct <sockaddr-un>
         slot sun-len    :: <c-unsigned-char>;
         slot sun-family :: <c-unsigned-char>;
-  array slot %sun-path   :: <c-char>, length: $sun-path-size, address-getter: sun-path*;
+  array slot %sun-path   :: <c-char>, length: $sun-path-size;
   pointer-type-name: <sockaddr-un*>;
 end c-struct;
 
-// TODO: remove this
-ignorable(sun-len, sun-family, sun-path, sun-len-setter, sun-family-setter);
+ignore(<sockaddr-un>, sun-len, sun-family, sun-path, sun-len-setter);
 
 // TODO: use copy-bytes!, which I noticed after writing this.
 define function sun-path (sun :: <sockaddr-un*>) => (path :: <string>)
@@ -187,6 +194,7 @@ define function sun-path-setter
   path
 end function;
 
+/*
 define c-struct <sockaddr-storage>
         slot ss-len    :: <c-unsigned-char>; // __uint8_t
         slot ss-family :: <c-unsigned-char>; // sa_family_t
@@ -194,8 +202,8 @@ define c-struct <sockaddr-storage>
   pointer-type-name: <sockaddr-storage*>;
 end c-struct;
 
-// TODO: remove this
-ignorable(ss-len, ss-family, ss-pad1, ss-len-setter, ss-family-setter, ss-pad1-setter);
+ignore(ss-len, ss-family, ss-pad1, ss-len-setter, ss-family-setter, ss-pad1-setter);
+*/
 
 define constant <in-port-t> = <c-unsigned-short>;
 
@@ -209,9 +217,7 @@ define c-struct <sockaddr-in>
   pointer-type-name: <sockaddr-in*>;
 end c-struct;
 
-// TODO: remove this
-ignorable(sin-len, sin-family, sin-port, sin-addr, sin-zero,
-          sin-len-setter, sin-family-setter, sin-port-setter, sin-addr-setter, sin-zero-setter);
+ignore(sin-family, sin-addr, sin-len, sin-zero, sin-addr-setter, sin-len-setter, sin-zero-setter);
 
 // The C IPv6 address structure.
 define c-struct <sockaddr-in6>
@@ -224,7 +230,7 @@ define c-struct <sockaddr-in6>
   pointer-type-name: <sockaddr-in6*>;
 end c-struct;
 
-ignorable(sin6-len, sin6-family, sin6-port, sin6-flowinfo, sin6-addr, sin6-scope-id,
+ignore(sin6-len, sin6-family, sin6-port, sin6-flowinfo, sin6-addr, sin6-scope-id,
           sin6-len-setter, sin6-family-setter, sin6-port-setter, sin6-flowinfo-setter, sin6-addr-setter, sin6-scope-id-setter);
 
 define c-function c-bind
@@ -277,10 +283,24 @@ define c-function c-errno
   result errnum :: <c-int>;
 end c-function;
 
+// "An application that needs to examine the value of errno to determine the error should
+// set it to 0 before a function call, then inspect it before a subsequent function
+// call."
+define c-function c-clear-errno
+  c-name: "sockets_clear_errno";
+end c-function;
+
 define c-function c-h-errno
   c-name: "sockets_h_errno";
   result errnum :: <c-int>;
 end c-function;
+
+define c-function c-clear-h-errno
+  c-name: "sockets_clear_h_errno";
+end c-function;
+
+// TODO: unignore
+ignore(c-h-errno, c-clear-h-errno);
 
 define c-function c-strerror-r
   c-name: "strerror_r";

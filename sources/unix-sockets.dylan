@@ -9,7 +9,11 @@ Module: sockets-impl
 //     <sockaddr*> et al.
 
 
-define constant $erange = 34;   // Darwin. TODO: platforms
+// Darwin. TODO: platforms
+define enum errors ()
+  $eintr  = 4 "EINTR";
+  $erange = 34 "ERANGE";
+end enum;
 
 define function last-error () => (errno :: <integer>, message :: false-or(<string>))
   let errno = c-errno();
@@ -39,11 +43,26 @@ define function unix-socket-error
              format-arguments: list(message, errno)));
 end function;
 
+// A pattern that comes up frequently. This is sometimes used when it isn't necessary to
+// handle EINTR, but the handling should be harmless.
+define macro with-unix-socket-error
+    { with-unix-socket-error (?syscall-name:expression) ?:body end }
+ => { c-clear-errno();
+      let result = with-interrupt-repeat ?body end;
+      if (-1 == result)
+        unix-socket-error(<socket-error>, ?syscall-name);
+      else
+        result
+      end
+    }
+end macro;
+
 define macro with-interrupt-repeat
     { with-interrupt-repeat ?:body end }
  => { iterate loop()
+        c-clear-errno();
         let result = ?body;
-        if(result < 0 & sockets-errno() == $EINTR)
+        if(result < 0 & c-errno() == $EINTR)
           loop()
         else
           result
@@ -122,19 +141,16 @@ end function;
 
 define function listen
     (sock-fd :: <integer>, #key backlog :: <integer> = $somaxconn) => ()
-  if (-1 == c-listen(sock-fd, backlog))
-    unix-socket-error(<socket-error>, "listen");
+  with-unix-socket-error ("listen")
+    c-listen(sock-fd, backlog);
   end;
 end function;
 
 define function socket
     (address-family :: <integer>, socket-type :: <integer>, protocol :: <integer>)
  => (sock-fd :: <integer>)
-  let sock-fd = c-socket(address-family, socket-type, protocol);
-  if (-1 == sock-fd)
-    unix-socket-error(<socket-error>, "socket");
-  else
-    sock-fd
+  with-unix-socket-error ("socket")
+    c-socket(address-family, socket-type, protocol)
   end
 end function;
 
@@ -152,6 +168,7 @@ define function inet-ntop
 end function;
 
 define function inet-pton (src :: <ip-address>, dst :: <c-char*>) => ()
+  c-clear-errno();
   let status
     = with-c-string (buffer = src.address-string)
         c-inet-pton(src.address-family, buffer, dst);
@@ -179,6 +196,7 @@ define method bind
   with-stack-structure (sun :: <sockaddr-un*>)
     sun.sun-family := $af-unix;
     sun.sun-path := addr.address-path;
+    c-clear-errno();
     if (-1 == c-bind(sock-fd, pointer-cast(<sockaddr*>, sun), size-of(<sockaddr-un>)))
       unix-socket-error(<socket-error>, "bind");
     end;
@@ -191,6 +209,7 @@ define method bind
     sin.sin-family := $af-inet;
     sin.sin-port := c-htons(addr.address-port);
     inet-pton(addr, pointer-cast(<c-char*>, sin.sin-addr*));
+    c-clear-errno();
     if (-1 == c-bind(sock-fd, pointer-cast(<sockaddr*>, sin), size-of(<sockaddr-in>)))
       unix-socket-error(<socket-error>, "bind");
     end;
@@ -203,6 +222,7 @@ define method bind
     sin6.sin6-family := $af-inet6;
     sin6.sin6-port := c-htons(addr.address-port);
     inet-pton(addr, sin6.sin6-addr*);
+    c-clear-errno();
     if (-1 == c-bind(sock-fd, pointer-cast(<sockaddr*>, sin6), size-of(<sockaddr-in6>)))
       unix-socket-error(<socket-error>, "bind");
     end;
@@ -216,10 +236,9 @@ define function posix-accept
     clear-memory!(peer-addr, size-of(<sockaddr>));
     with-stack-structure (peer-addr-size :: <c-int*>)
       pointer-value(peer-addr-size) := size-of(<sockaddr>);
-      let peer-fd = c-accept(sock-fd, peer-addr, peer-addr-size);
-      if (peer-fd == -1)
-        unix-socket-error(<socket-error>, "accept");
-      end;
+      let peer-fd = with-unix-socket-error ("accept")
+                      c-accept(sock-fd, peer-addr, peer-addr-size)
+                    end;
       let peer-addr
         = select (peer-addr.sa-family)
             // For UNIX sockets there is no peer info so we make a fake address, which
@@ -239,11 +258,8 @@ end function;
 define function recv
     (sock-fd :: <integer>, buffer :: <bytes>, #key flags :: <integer> = 0)
  => (nbytes :: <integer>)
-  let nbytes = c-recv(sock-fd, buffer, buffer.size, flags);
-  if (nbytes == -1)
-    unix-socket-error(<socket-error>, "recv");
-  else
-    nbytes
+  with-unix-socket-error ("recv")
+    c-recv(sock-fd, buffer, buffer.size, flags)
   end
 end function;
 
@@ -252,12 +268,9 @@ define function send
      #key flags :: <integer> = 0,
           end: epos :: <integer> = buffer.size)
  => (nbytes :: <integer>)       // -1 = error
-  let nbytes = c-send(sock-fd, buffer, epos, flags);
-  if (nbytes == -1)
-    unix-socket-error(<socket-error>, "send");
-  else
-    nbytes
-  end
+  with-unix-socket-error ("send")
+    c-send(sock-fd, buffer, epos, flags)
+  end;
 end function;
 
 define generic connect (sock-fd :: <integer>, addr :: <socket-address>) => ();
@@ -266,8 +279,8 @@ define method connect (sock-fd :: <integer>, addr :: <unix-address>) => ()
   with-stack-structure (sun :: <sockaddr-un*>)
     sun.sun-family := $af-unix;
     sun.sun-path := addr.address-path;
-    if (-1 == c-connect(sock-fd, sun, size-of(<sockaddr-un>)))
-      unix-socket-error(<socket-error>, "connect");
+    with-unix-socket-error ("connect")
+      c-connect(sock-fd, sun, size-of(<sockaddr-un>));
     end;
   end;
 end method;
@@ -277,8 +290,8 @@ define method connect (sock-fd :: <integer>, addr :: <ipv4-address>) => ()
     sin.sin-family := $af-inet;
     sin.sin-port := c-htons(addr.address-port);
     inet-pton(addr, pointer-cast(<c-char*>, sin.sin-addr*));
-    if (-1 == c-connect(sock-fd, sin, size-of(<sockaddr-in>)))
-      unix-socket-error(<socket-error>, "connect");
+    with-unix-socket-error ("connect")
+      c-connect(sock-fd, sin, size-of(<sockaddr-in>));
     end;
   end;
 end method;
@@ -288,8 +301,8 @@ define method connect (sock-fd :: <integer>, addr :: <ipv6-address>) => ()
     sin6.sin6-family := $af-inet6;
     sin6.sin6-port := c-htons(addr.address-port);
     inet-pton(addr, sin6.sin6-addr*);
-    if (-1 == c-connect(sock-fd, sin6, size-of(<sockaddr-in6>)))
-      unix-socket-error(<socket-error>, "connect");
+    with-unix-socket-error ("connect")
+      c-connect(sock-fd, sin6, size-of(<sockaddr-in6>));
     end;
   end;
 end method;

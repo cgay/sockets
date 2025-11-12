@@ -33,6 +33,9 @@ define class <host-address> (<ip-address>)
   slot host-addresses :: <sequence> = #[];
 end class;
 
+// TODO: unignore
+ignore(host-addresses, host-addresses-setter);
+
 define method host-name (addr :: <host-address>) => (name :: <string>)
   addr.address-string
 end method;
