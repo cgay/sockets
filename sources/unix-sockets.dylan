@@ -89,23 +89,16 @@ end method;
 
 define class <unix-tcp-server-socket> (<tcp-server-socket>) end;
 
-// Creating a server socket automatically does socket(), bind(), listen() and leaves it
-// ready to call accept().
 define method make
     (class == <unix-tcp-server-socket>, #rest initargs,
      #key descriptor, address :: <ip-address>, backlog :: <uint> = $somaxconn)
  => (sock :: <unix-tcp-server-socket>)
-  my-function(class, initargs);
   let sd = descriptor
     | socket(address.address-family, $sock-stream, $af-unspec);
   bind(sd, address);
   listen(sd, backlog: backlog);
   apply(next-method, class, descriptor: sd, initargs)
 end method;
-
-define not-inline function my-function (class, initargs)
-  format-out("my-function(%s, %s)\n", class, initargs); force-out();
-end;
 
 define class <unix-tcp-client-socket> (<tcp-client-socket>) end;
 define class <unix-udp-server-socket> (<udp-server-socket>) end;
