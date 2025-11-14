@@ -19,7 +19,7 @@ define function main ()
   let addr = make(<socket-address>, string: args[0], port: port);
   let sock = #f;
   block ()
-    sock := make(<tcp-server-socket>, address: addr, port: port);
+    sock := make(<tcp-server-socket>, address: addr);
     while (#t)
       let (peer-socket, peer-addr) = accept(sock);
       format-out("New connection from %s\n", host-port-string(peer-addr));

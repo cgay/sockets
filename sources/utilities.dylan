@@ -10,3 +10,5 @@ define function socket-error (format-string :: <string>, #rest format-args)
 end function;
 
 define class <invalid-ip-address> (<socket-error>) end;
+
+define constant <bytes> = type-union(<byte-vector>, <byte-string>);

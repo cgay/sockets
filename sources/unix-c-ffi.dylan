@@ -42,17 +42,10 @@ end c-function;
 // --------------------------------------------------------------------------------
 // Sockets interfaces
 
-define constant <bytes> = type-union(<byte-vector>, <byte-string>);
-
-// A <c-bytes> turns a <bytes> into the <machine-word> address of the start of its
-// storage and may be used for C parameters that are char* or void* byte arrays.
+// This enables callers to pass byte-storage-offset-address(buffer, i) to send/recv.
 define simple-C-mapped-subtype <c-bytes> (<C-void*>)
-  export-map <bytes>,
-    export-function: byte-storage-address;
-  // I now realize why Bruce used the following definition instead. It doesn't assume
-  // the data starts at index 0 in buffer. The caller instead can pass
-  // byte-storage-offset-address(buffer, i).  Use both?  Anyway, deal with it later.
-  // export-map <machine-word>, export-function: identity;
+  export-map <machine-word>,
+    export-function: identity;
 end;
 
 define constant $somaxconn = 128;
@@ -231,7 +224,8 @@ define c-struct <sockaddr-in6>
 end c-struct;
 
 ignore(sin6-len, sin6-family, sin6-port, sin6-flowinfo, sin6-addr, sin6-scope-id,
-          sin6-len-setter, sin6-family-setter, sin6-port-setter, sin6-flowinfo-setter, sin6-addr-setter, sin6-scope-id-setter);
+       sin6-len-setter, sin6-family-setter, sin6-port-setter, sin6-flowinfo-setter,
+       sin6-addr-setter, sin6-scope-id-setter);
 
 define c-function c-bind
   c-name: "bind";

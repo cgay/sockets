@@ -113,6 +113,11 @@ define module sockets
 
     accept,
 
+    // Non-streaming read/write
+    <bytes>,
+    read-bytes,
+    write-bytes,
+
     <socket-error>,
     <invalid-ip-address>;
 end module sockets;

@@ -71,7 +71,7 @@ define macro with-interrupt-repeat
     }
 end macro;
 
-define method platform-socket-class (sock == <tcp-client-socket>) => (class :: <class>)
+define method platform-socket-class (class == <tcp-client-socket>) => (class :: <class>)
   <unix-tcp-client-socket>
 end method;
 
@@ -95,12 +95,17 @@ define method make
     (class == <unix-tcp-server-socket>, #rest initargs,
      #key descriptor, address :: <ip-address>, backlog :: <uint> = $somaxconn)
  => (sock :: <unix-tcp-server-socket>)
+  my-function(class, initargs);
   let sd = descriptor
     | socket(address.address-family, $sock-stream, $af-unspec);
   bind(sd, address);
   listen(sd, backlog: backlog);
   apply(next-method, class, descriptor: sd, initargs)
 end method;
+
+define not-inline function my-function (class, initargs)
+  format-out("my-function(%s, %s)\n", class, initargs); force-out();
+end;
 
 define class <unix-tcp-client-socket> (<tcp-client-socket>) end;
 define class <unix-udp-server-socket> (<udp-server-socket>) end;
@@ -255,23 +260,62 @@ define function posix-accept
   end
 end function;
 
+define constant <bytes-buffer> = type-union(<bytes>, <machine-word>);
+
 define function recv
-    (sock-fd :: <integer>, buffer :: <bytes>, #key flags :: <integer> = 0)
+    (sock-fd :: <integer>, buffer :: <bytes-buffer>, #key flags :: <integer> = 0)
  => (nbytes :: <integer>)
   with-unix-socket-error ("recv")
     c-recv(sock-fd, buffer, buffer.size, flags)
   end
 end function;
 
+// The unix implementation of read-bytes:sockets.
+define method %read-bytes
+    (sock-fd :: <integer>, buffer :: <bytes>, bpos :: <uint>, epos :: <uint>)
+ => (bytes :: <bytes>, nbytes :: <uint>)
+  let flags = 0;                // TODO
+  let total = epos - bpos;
+  let nbytes = 0;
+  iterate loop ()
+    if (nbytes < total)
+      let n = recv(sock-fd,
+                   byte-storage-offset-address(buffer, bpos),
+                   total - nbytes, flags);
+      if (n > 0)                // 0 means socket closed
+        inc!(nbytes, n);
+        inc!(bpos, n);
+        loop()
+      end
+    end
+  end;
+  values(buffer, nbytes)
+end method;
+
 define function send
     (sock-fd :: <integer>, buffer :: <bytes>,
      #key flags :: <integer> = 0,
-          end: epos :: <integer> = buffer.size)
+          start: bpos :: <uint> = 0, end: epos :: <integer> = buffer.size)
  => (nbytes :: <integer>)       // -1 = error
   with-unix-socket-error ("send")
-    c-send(sock-fd, buffer, epos, flags)
-  end;
+    c-send(sock-fd, byte-storage-offset-address(buffer, bpos), epos - bpos, flags)
+  end
 end function;
+
+// The non-streaming interface exported from `sockets`.
+define method write-bytes
+    (sock :: <socket>, bytes :: <bytes>,
+     #key start :: <uint> = 0, end: epos :: <uint> = bytes.size)
+ => ()
+  let total-bytes = epos - start;
+  let sent-bytes = 0;
+  let bpos = start;
+  while (sent-bytes < total-bytes)
+    let n = send(sock.socket-descriptor, bytes, start: bpos, end: epos);
+    inc!(sent-bytes, n);
+    inc!(bpos, n);
+  end;
+end method;
 
 define generic connect (sock-fd :: <integer>, addr :: <socket-address>) => ();
 

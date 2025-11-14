@@ -9,6 +9,8 @@ end class;
 
 define method make
     (class == <tcp-server-socket>, #rest initargs, #key) => (sock :: <tcp-server-socket>)
+  let c = platform-socket-class(class);
+  format-out("make(<tcp-server-socket> %s)\n", initargs); force-out();
   apply(next-method,
         platform-socket-class(class),
         initargs)
