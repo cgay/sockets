@@ -9,7 +9,8 @@ define generic address-path     (addr :: <unix-address>)   => (path   :: <string
 define generic host-name        (host :: <host-address>)   => (name   :: <string>);
 define generic host-addresses   (host :: <host-address>)   => (addrs  :: <sequence>);
 
-define generic resolve-host (name :: <string>) => (addrs  :: <sequence>);
+define generic resolve-host-name    (name :: <string>)     => (addrs  :: <sequence>);
+define generic resolve-host-address (addr :: <ip-address>) => (names  :: <sequence>);
 
 define abstract class <socket-address> (<object>)
   // Whatever uniquely identifies this socket address. For IP addrs this is the

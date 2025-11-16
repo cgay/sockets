@@ -101,6 +101,20 @@ define method make
 end method;
 
 define class <unix-tcp-client-socket> (<tcp-client-socket>) end;
+
+define method make
+    (class == <unix-tcp-client-socket>, #rest initargs,
+     #key descriptor, address :: <ip-address>)
+ => (sock :: <unix-tcp-server-socket>)
+  let sd = descriptor
+    | socket(address.address-family, $sock-stream, $af-unspec);
+  if (~descriptor)
+    // This socket is being created by an end user, not by `accept`.
+    connect(sd, address);
+  end;
+  apply(next-method, class, descriptor: sd, initargs)
+end method;
+
 define class <unix-udp-server-socket> (<udp-server-socket>) end;
 define class <unix-udp-client-socket> (<udp-client-socket>) end;
 
@@ -161,7 +175,7 @@ define function inet-ntop
   let buffer = make(<byte-vector>, size: length, fill: 0);
   with-c-string (presentation-address = buffer)
     c-inet-ntop(address-family, addr, presentation-address, length);
-    map-as(<string>, identity, presentation-address) // Convert <c-string> to <string>.
+    ensure-dylan-string(presentation-address)
   end
 end function;
 
@@ -256,16 +270,17 @@ end function;
 define constant <bytes-buffer> = type-union(<bytes>, <machine-word>);
 
 define function recv
-    (sock-fd :: <integer>, buffer :: <bytes-buffer>, #key flags :: <integer> = 0)
+    (sock-fd :: <integer>, buffer :: <bytes-buffer>, buflen :: <uint>, #key flags :: <integer> = 0)
  => (nbytes :: <integer>)
   with-unix-socket-error ("recv")
-    c-recv(sock-fd, buffer, buffer.size, flags)
+    c-recv(sock-fd, buffer, buflen, flags)
   end
 end function;
 
 // The unix implementation of read-bytes:sockets.
 define method %read-bytes
-    (sock-fd :: <integer>, buffer :: <bytes>, bpos :: <uint>, epos :: <uint>)
+    (sock-fd :: <integer>, buffer :: <bytes>, bpos :: <uint>, epos :: <uint>,
+     #key fill-buffer? :: <boolean>)
  => (bytes :: <bytes>, nbytes :: <uint>)
   let flags = 0;                // TODO
   let total = epos - bpos;
@@ -274,11 +289,14 @@ define method %read-bytes
     if (nbytes < total)
       let n = recv(sock-fd,
                    byte-storage-offset-address(buffer, bpos),
-                   total - nbytes, flags);
+                   total - nbytes,
+                   flags: flags);
       if (n > 0)                // 0 means socket closed
         inc!(nbytes, n);
         inc!(bpos, n);
-        loop()
+        if (fill-buffer?)
+          loop()
+        end
       end
     end
   end;
@@ -342,4 +360,100 @@ define method connect (sock-fd :: <integer>, addr :: <ipv6-address>) => ()
       c-connect(sock-fd, sin6, size-of(<sockaddr-in6>));
     end;
   end;
+end method;
+
+define method resolve-host-name
+    (name :: <string>) => (addresses :: <sequence>)
+  let infos = get-address-info(name, "");
+  map(address-info-socket-address, infos)
+end method;
+
+define method resolve-host-address
+    (addr :: <ip-address>) => (names :: <sequence>)
+  TODO
+end method;
+
+// Not sure if we'll need this in the long run
+define primary class <address-info> (<object>)
+  constant slot address-info-family :: <uint>,
+    required-init-keyword: family:;
+  constant slot address-info-socket-type :: <uint>,
+    required-init-keyword: socket-type:;
+  constant slot address-info-protocol :: <uint>,
+    required-init-keyword: protocol:;
+  constant slot address-info-socket-address :: <socket-address>,
+    required-init-keyword: socket-address:;
+  constant slot address-info-canonical-name :: <string>,
+    required-init-keyword: canonical-name:;
+end class;
+
+ignore(address-info-family, address-info-socket-type, address-info-protocol);
+
+define method get-address-info
+    (hostname :: false-or(<string>),
+     servname :: false-or(<string>),
+     #key family-hint   :: <integer> = $af-unspec,
+          socktype-hint :: <integer> = 0,
+          protocol-hint :: <integer> = 0,
+          flags-hint    :: <integer> = 0)
+ => (addresses :: <sequence>)
+  with-stack-structure (hints :: <addrinfo*>)
+    clear-memory!(hints, size-of(<addrinfo>));
+    hints.ai-family   := family-hint;
+    hints.ai-socktype := socktype-hint;
+    hints.ai-protocol := protocol-hint;
+    hints.ai-flags    := flags-hint;
+    with-stack-structure (raw-infos :: <addrinfo**>)
+      let res = with-c-string (host = hostname | "")
+                  with-c-string (serv = servname | "")
+                    c-getaddrinfo(host, serv, hints, raw-infos)
+                  end;
+                end;
+      let infos = make(<stretchy-vector>);
+      let info :: <addrinfo*> = raw-infos[0];
+      while (~null-pointer?(info))
+        let family = info.ai-family;
+        let raw-sockaddr = info.ai-addr;
+        let sockaddr = make(<socket-address>,
+                            string: inet-ntop(family, pointer-cast(<c-char*>, info.ai-addr)),
+                            port: addrinfo-port(info));
+        add!(infos, make(<address-info>,
+                         family: family,
+                         socket-type: info.ai-socktype,
+                         protocol: info.ai-protocol,
+                         socket-address: sockaddr,
+                         canonical-name: ensure-dylan-string(info.ai-canonname)));
+        info := info.ai-next;
+      end while;
+      c-freeaddrinfo(raw-infos[0]);
+      infos
+    end
+  end
+end method;
+
+define function addrinfo-port (info :: <addrinfo*>) => (port :: <uint>)
+  let sa = info.ai-addr;
+  let family = sa.sa-family;
+  c-ntohs(select (family)
+            $af-inet  => sin-port(pointer-cast(<sockaddr-in*>, sa));
+            $af-inet6 => sin6-port(pointer-cast(<sockaddr-in6*>, sa));
+            otherwise => 0;
+          end)
+end function;
+
+
+// This is me being lazy about figuring out exactly how to use <c-string> in the C-FFI. I
+// should go back and figure out if this method can be avoided. --cgay
+define generic ensure-dylan-string (stringy-thing) => (s :: <string>);
+
+define method ensure-dylan-string (string :: <string>) => (s :: <string>)
+  string
+end method;
+
+define method ensure-dylan-string (c-string :: <c-char*>) => (s :: <string>)
+  ensure-dylan-string(make(<c-string>, address: c-string))
+end method;
+
+define method ensure-dylan-string (c-string :: <c-string>) => (s :: <string>)
+  map-as(<byte-string>, identity, c-string)
 end method;

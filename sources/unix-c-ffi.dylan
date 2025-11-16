@@ -69,14 +69,14 @@ define constant <socklen-t>  = <c-unsigned-int>; // 32 bits
 define constant <socklen-t*> = <c-unsigned-int*>;
 
 define c-struct <addrinfo>
-  slot ai-flags :: <c-int>;
-  slot ai-family :: <c-int>;
-  slot ai-socktype :: <c-int>;
-  slot ai-protocol :: <c-int>;
-  slot ai-addrlen :: <socklen-t>;
+  slot ai-flags     :: <c-int>;
+  slot ai-family    :: <c-int>;
+  slot ai-socktype  :: <c-int>;
+  slot ai-protocol  :: <c-int>;
+  slot ai-addrlen   :: <socklen-t>;
   slot ai-canonname :: <c-char*>;
-  slot ai-addr :: <sockaddr*>;
-  slot ai-next :: <addrinfo*>;
+  slot ai-addr      :: <sockaddr*>;
+  slot ai-next      :: <addrinfo*>;
   pointer-type-name: <addrinfo*>;
 end c-struct;
 

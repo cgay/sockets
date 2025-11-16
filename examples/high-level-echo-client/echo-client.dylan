@@ -25,9 +25,9 @@ define function main ()
     iterate loop ()
       let line = read-line(*standard-input*, on-end-of-stream: ".");
       unless (line = ".")
-        write-bytes(sock, line, flush?: #t);
+        write-bytes(sock, line);
         let response = read-bytes(sock);
-        format-out("Received: %s\n", line); force-out();
+        format-out("Received %=\n", line); force-out();
         loop();
       end;
     end iterate;

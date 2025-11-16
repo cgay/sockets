@@ -61,25 +61,26 @@ define method socket-read-buffer
 end method;
 
 // Read bytes into either the provided <bytes> `buffer` or a newly allocated buffer.  If
-// `start` and/or `end` are provided they limit the amount of data that will be
-// read. (Fewer bytes may be read if the socket is closed.)  With the default values a
-// newly allocated buffer will be returned with whatever data was available, up to the
-// size of the implementation's default buffers, which is unspecified. The caller should
-// never modify the returned buffer unless they explicitly allocated it.
+// `start` and/or `end` are provided they limit the part of the buffer that is used. If
+// `fill-buffer?` is true, data is read into `buffer` until it is full or the connection
+// is closed.  With the default values a newly allocated buffer is returned with whatever
+// data was available, up to the size of the implementation's default buffers, which is
+// unspecified.  Callers should never modify the returned buffer unless they explicitly
+// allocated it.
 define generic read-bytes
-    (sock :: <socket>, #key buffer, start, end: _end)
+    (sock :: <socket>, #key buffer, start, end: _end, fill-buffer?)
  => (bytes :: <bytes>, nbytes :: <uint>);
 
 define method read-bytes
     (sock :: <socket>,
      #key buffer :: false-or(<bytes>),
-          start: bpos :: <uint> = 0,
-          end: epos :: <uint?>)
+          start: bpos :: <uint> = 0, end: epos :: <uint?>,
+          fill-buffer? :: <boolean>)
  => (bytes :: <bytes>, nbytes :: <uint>)
   let buffer = buffer | sock.socket-read-buffer;
   let epos = epos | buffer.size;
   let length = epos - bpos;
-  if (epos >= buffer.size)
+  if (epos > buffer.size)
     socket-error("read-bytes buffer (%d bytes) is too small for start: %d, end: %d",
                  buffer.size, bpos, epos);
   end;

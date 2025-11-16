@@ -22,9 +22,11 @@ define function main ()
     sock := make(<tcp-server-socket>, address: addr);
     while (#t)
       let (peer-socket, peer-addr) = accept(sock);
-      format-out("New connection from %s\n", host-port-string(peer-addr));
+      let peer = host-port-string(peer-addr);
+      format-out("New connection from %s\n", peer);
+      force-out();
       make(<thread>,
-           function: curry(echo-lines-from, peer-socket, peer-addr));
+           function: curry(echo-lines-from, peer-socket, peer));
     end;
   cleanup
     sock & close(sock);
@@ -33,14 +35,15 @@ end function;
 
 // Loop echoing lines read from the peer until the peer closes the socket.
 define function echo-lines-from
-    (peer-socket :: <tcp-client-socket>, peer-addr)
+    (peer-socket :: <tcp-client-socket>, peer)
   block ()
     iterate loop ()
-      let data = read-bytes(peer-socket);
-      if (data.size > 0)
-        let line = as(<byte-string>, data);
-        format-out("Received: %s\n", line);
-        write-bytes(peer-socket, line, flush?: #t);
+      let (data, nbytes) = read-bytes(peer-socket);
+      if (nbytes > 0)
+        let line = as(<byte-string>, copy-seq(data, end: nbytes));
+        format-out("%s echoing %=\n", peer, line);
+        force-out();
+        write-bytes(peer-socket, line);
         loop();
       end;
     end;

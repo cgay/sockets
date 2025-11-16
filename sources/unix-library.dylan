@@ -30,7 +30,8 @@ define module socket-addresses
       <unix-address>,
         address-path,
     host-port-string,
-    resolve-host;
+    resolve-host-name,
+    resolve-host-address;
 end module;
 
 // Low-level POSIX socket interface. This provides a slightly higher-level API than
