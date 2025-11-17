@@ -166,6 +166,7 @@ define function socket
   end
 end function;
 
+// addr is a sin.sin_addr or sin6.sin6_addr
 define function inet-ntop
     (address-family :: <integer>, addr :: <c-char*>) => (addr :: <string>)
   let length = select (address-family)
@@ -362,18 +363,23 @@ define method connect (sock-fd :: <integer>, addr :: <ipv6-address>) => ()
   end;
 end method;
 
-define method resolve-host-name
-    (name :: <string>) => (addresses :: <sequence>)
+define method resolve-host
+    (name :: <string>) => (host :: <host-address>)
+  // TODO: detect if `name` is a presentation address
   let infos = get-address-info(name, "");
-  map(address-info-socket-address, infos)
+  let addrs = remove-duplicates!(map(address-info-socket-address, infos),
+                                 test: address-equal?);
+  make(<host-address>,
+       string: name,
+       addresses: addrs,
+       port: 0)                 // temp, need to figure out api better
 end method;
 
-define method resolve-host-address
-    (addr :: <ip-address>) => (names :: <sequence>)
-  TODO
-end method;
+// TODO: define method resolve-host (addr :: <ip-address>) => (host :: <host-address>)
 
-// Not sure if we'll need this in the long run
+
+// Not sure if we'll need this in the long run. Could have get-address-info return
+// <socket-address>s directly and skip this.
 define primary class <address-info> (<object>)
   constant slot address-info-family :: <uint>,
     required-init-keyword: family:;
@@ -387,7 +393,7 @@ define primary class <address-info> (<object>)
     required-init-keyword: canonical-name:;
 end class;
 
-ignore(address-info-family, address-info-socket-type, address-info-protocol);
+ignore(address-info-family, address-info-socket-type, address-info-protocol, address-info-canonical-name);
 
 define method get-address-info
     (hostname :: false-or(<string>),
@@ -413,15 +419,20 @@ define method get-address-info
       let info :: <addrinfo*> = raw-infos[0];
       while (~null-pointer?(info))
         let family = info.ai-family;
-        let raw-sockaddr = info.ai-addr;
-        let sockaddr = make(<socket-address>,
-                            string: inet-ntop(family, pointer-cast(<c-char*>, info.ai-addr)),
+        let ip-addr
+          = pointer-cast(<c-char*>,
+                         select (family)
+                           $af-inet => sin-addr*(pointer-cast(<sockaddr-in*>, info.ai-addr));
+                           $af-inet6 => sin6-addr*(pointer-cast(<sockaddr-in6*>, info.ai-addr));
+                         end);
+        let address = make(<socket-address>,
+                            string: inet-ntop(family, ip-addr),
                             port: addrinfo-port(info));
         add!(infos, make(<address-info>,
                          family: family,
                          socket-type: info.ai-socktype,
                          protocol: info.ai-protocol,
-                         socket-address: sockaddr,
+                         socket-address: address,
                          canonical-name: ensure-dylan-string(info.ai-canonname)));
         info := info.ai-next;
       end while;
@@ -451,9 +462,9 @@ define method ensure-dylan-string (string :: <string>) => (s :: <string>)
 end method;
 
 define method ensure-dylan-string (c-string :: <c-char*>) => (s :: <string>)
-  ensure-dylan-string(make(<c-string>, address: c-string))
+  ensure-dylan-string(pointer-cast(<c-string>, c-string))
 end method;
 
 define method ensure-dylan-string (c-string :: <c-string>) => (s :: <string>)
-  map-as(<byte-string>, identity, c-string)
+  as(<byte-string>, c-string)   // gonna go ahead and assume this does a copy.
 end method;

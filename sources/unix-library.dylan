@@ -4,6 +4,8 @@ define library sockets
   use c-ffi;
   use common-dylan;
   use io;
+  use strings;
+  use system;
   use uncommon-dylan;
 
   export
@@ -19,6 +21,7 @@ define module socket-addresses
     <socket-address>,
       address-string,
       address-family,
+      address-equal?,
       <ip-address>,
         address-port,
         <ipv4-address>,
@@ -30,8 +33,7 @@ define module socket-addresses
       <unix-address>,
         address-path,
     host-port-string,
-    resolve-host-name,
-    resolve-host-address;
+    resolve-host;
 end module;
 
 // Low-level POSIX socket interface. This provides a slightly higher-level API than
@@ -132,8 +134,10 @@ define module sockets-impl
   use c-ffi;
   use common-dylan;
   use format-out;               // temp
+  use operating-system;
   use print;
   use streams;
+  use strings;
   use uncommon-utils;
 
   // For the test suite
