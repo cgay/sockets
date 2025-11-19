@@ -1,4 +1,4 @@
-Module: high-level-echo-client
+Module: threaded-echo-client
 
 define function main ()
   let args = application-arguments();
@@ -15,19 +15,25 @@ define function main ()
   let port = iff(args.size > 1,
                  string-to-integer(args[1]),
                  0);
-  let addr = make(<socket-address>, string: args[0], port: port);
+  let addr = make(<socket-address>, string: args[0]);
   let sock = #f;
   block()
-    sock := make(<tcp-client-socket>, address: addr);
-    format-out("Connected to %s\n", host-port-string(addr));
-    format-out("Enter \".\" to quit.\n");
+    // TODO: client-socket-class-for(addr, $tcp)
+    sock := make(<tcp-client-socket>,
+                 address: addr,
+                 port: port);   // ignored for unix sockets
+    format-out("Connected to %s\n", host-port-string(addr, port));
+    format-out("""Enter "." to quit.\n""");
     force-out();
     iterate loop ()
       let line = read-line(*standard-input*, on-end-of-stream: ".");
+      format-out("Got a line (length %d)\n", line.size); force-out();
       unless (line = ".")
+        let n = line.size;
+        format-out("Sending %d bytes %c...%c\n", line.size, n > 0 & line.first, n > 1 & line.last); force-out();
         write-bytes(sock, line);
         let response = read-bytes(sock);
-        format-out("Received %=\n", line); force-out();
+        format-out("Received %=\n", response); force-out();
         loop();
       end;
     end iterate;

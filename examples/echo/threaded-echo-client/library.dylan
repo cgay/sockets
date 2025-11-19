@@ -1,14 +1,17 @@
 Module: dylan-user
 
-define library high-level-echo-server
+
+define library threaded-echo-client
+  use common-dylan;
   use io;
   use sockets;
   use uncommon-dylan;
 end library;
 
-define module high-level-echo-server
+define module threaded-echo-client
   use format-out;
   use sockets;
+  use standard-io;
   use streams;
   use threads;
   use uncommon-dylan;

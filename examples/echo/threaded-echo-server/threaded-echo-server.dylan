@@ -1,6 +1,7 @@
-Module: high-level-echo-server
+Module: threaded-echo-server
 
-// Loop starting a responder in a new thread for each peer that connects.
+// This example demonstrates a server that spawns a thread per connection.
+
 define function main ()
   let args = application-arguments();
   if (~member?(args.size, #[1, 2]))
@@ -13,35 +14,38 @@ define function main ()
                """, application-name());
     exit-application(2);
   end;
+  let address = args[0];
   let port = iff(args.size > 1,
                  string-to-integer(args[1]),
                  0);
-  let addr = make(<socket-address>, string: args[0], port: port);
+  let addr = make(<socket-address>, string: address);
   let sock = #f;
   block ()
-    sock := make(<tcp-server-socket>, address: addr);
+    // TODO: make this work for unix sockets
+    sock := make(<tcp-server-socket>,
+                 address: addr,
+                 port: port);   // ignored for unix sockets
     while (#t)
-      let (peer-socket, peer-addr) = accept(sock);
-      let peer = host-port-string(peer-addr);
-      format-out("New connection from %s\n", peer);
+      let (peer-socket, peer-addr, peer-port) = accept(sock);
+      let peer-id = host-port-string(peer-addr, peer-port);
+      format-out("New connection from %s\n", peer-id);
       force-out();
       make(<thread>,
-           function: curry(echo-lines-from, peer-socket, peer));
+           function: curry(peer-top-level, peer-socket, peer-id));
     end;
   cleanup
     sock & close(sock);
   end;
 end function;
 
-// Loop echoing lines read from the peer until the peer closes the socket.
-define function echo-lines-from
-    (peer-socket :: <tcp-client-socket>, peer)
+define function peer-top-level
+    (peer-socket :: <tcp-client-socket>, peer-id :: <string>)
   block ()
     iterate loop ()
       let (data, nbytes) = read-bytes(peer-socket);
       if (nbytes > 0)
         let line = as(<byte-string>, copy-seq(data, end: nbytes));
-        format-out("%s echoing %=\n", peer, line);
+        format-out("echoing %= from %s\n", line, peer-id);
         force-out();
         write-bytes(peer-socket, line);
         loop();

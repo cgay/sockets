@@ -1,5 +1,10 @@
 Module: low-level-echo-server
 
+// The purpose of this echo server implementation is to show the use of low level sockets
+// interfaces: socket, bind, listen, posix-accept, send, and recv.
+
+// This implementation only handles a single client connection; see threaded-echo-server
+// for a more complete server example.
 
 define function main ()
   let args = application-arguments();
@@ -13,27 +18,28 @@ define function main ()
                """, application-name());
     exit-application(2);
   end;
+  let address = args[0];
   let port = iff(args.size > 1,
                  string-to-integer(args[1]),
                  0);
-  let addr = make(<socket-address>, string: args[0], port: port);
+  let addr = make(<socket-address>, string: address, port: port);
   let server-fd = socket(addr.address-family, $sock-stream, $af-unspec);
-  bind(server-fd, addr);
+  bind(server-fd, addr, port);
   listen(server-fd, backlog: 10);
-  format-out("Waiting for connections on %s\n", host-port-string(addr));
+  format-out("Waiting for connections on %s\n", host-port-string(addr, port));
   force-out();
-  let (peer-fd, peer-addr) = posix-accept(server-fd);
-  format-out("Connection accepted from %s.\n", host-port-string(peer-addr));
+  let (peer-fd, peer-addr, peer-port) = posix-accept(server-fd);
+  format-out("Connection accepted from %s.\n", host-port-string(peer-addr, peer-port));
   force-out();
-  // TODO: start a thread per connection
   let buffer = make(<byte-string>, size: 16384);
   iterate loop ()
-    let nbytes = recv(peer-fd, buffer);
+    let nbytes = recv(peer-fd, buffer, buffer.size);
     if (nbytes > 0)
       send(peer-fd, buffer, end: nbytes);
       loop();
     end;
   end;
+  // We are relying on the OS to close the sockets when the process exits.
 end function;
 
 main()
