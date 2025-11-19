@@ -5,9 +5,7 @@ Synopsis: Platform-independent sockets APIs
 define generic socket-address    (sock :: <socket>) => (address :: <socket-address>);
 define generic socket-descriptor (sock :: <socket>) => (desc :: <uint>);
 
-
-// Platform-specific files implement this method for <tcp-client-socket>,
-// <tcp-server-socket>, <udp-client-socket>, and <udp-server-socket>.
+// Given a socket class return the platform-specific implementation class.
 define generic platform-socket-class
     (abstract-class :: subclass(<socket>))
  => (concrete-class :: <class>);
@@ -42,7 +40,7 @@ end class;
 
 define generic accept
     (sock :: <server-socket>, #key)
- => (sock :: <client-socket>, peer-addr :: <socket-address>);
+ => (sock :: <client-socket>, peer-addr :: <socket-address>, peer-port :: <port>);
 
 // Part of the "mid-level API", write bytes directly to the socket without using streams.
 define generic write-bytes

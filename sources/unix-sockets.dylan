@@ -91,11 +91,12 @@ define class <unix-tcp-server-socket> (<tcp-server-socket>) end;
 
 define method make
     (class == <unix-tcp-server-socket>, #rest initargs,
-     #key descriptor, address :: <ip-address>, backlog :: <uint> = $somaxconn)
+     #key descriptor, address :: <ip-address>, port :: <port>,
+          backlog :: <uint> = $somaxconn)
  => (sock :: <unix-tcp-server-socket>)
   let sd = descriptor
     | socket(address.address-family, $sock-stream, $af-unspec);
-  bind(sd, address);
+  bind(sd, address, port);
   listen(sd, backlog: backlog);
   apply(next-method, class, descriptor: sd, initargs)
 end method;
@@ -104,13 +105,13 @@ define class <unix-tcp-client-socket> (<tcp-client-socket>) end;
 
 define method make
     (class == <unix-tcp-client-socket>, #rest initargs,
-     #key descriptor, address :: <ip-address>)
+     #key descriptor, address :: <ip-address>, port)
  => (sock :: <unix-tcp-server-socket>)
   let sd = descriptor
     | socket(address.address-family, $sock-stream, $af-unspec);
   if (~descriptor)
     // This socket is being created by an end user, not by `accept`.
-    connect(sd, address);
+    connect(sd, address, port: port);
   end;
   apply(next-method, class, descriptor: sd, initargs)
 end method;
@@ -136,20 +137,6 @@ define constant $inet-addrstrlen :: <integer> = 16; // includes '\0'
 
 // e.g., ffff:ffff:ffff:ffff:ffff:ffff:255.255.255.255 plus '\0'
 define constant $inet6-addrstrlen :: <integer> = 46;
-
-define function sockaddr-to-ipv4-address
-    (sin :: <sockaddr-in*>) => (ipv4 :: <ipv4-address>)
-  make(<ipv4-address>,
-       string: inet-ntop($af-inet, pointer-cast(<c-char*>, sin.sin-addr*)),
-       port: c-ntohs(sin.sin-port))
-end function;
-
-define function sockaddr-to-ipv6-address
-    (sin6 :: <sockaddr-in6*>) => (ipv6 :: <ipv6-address>)
-  make(<ipv6-address>,
-       string: inet-ntop($af-inet6, sin6.sin6-addr*),
-       port: c-ntohs(sin6.sin6-port))
-end function;
 
 define function listen
     (sock-fd :: <integer>, #key backlog :: <integer> = $somaxconn) => ()
@@ -201,11 +188,11 @@ end function;
 // there's a 3rd case it's probably worth it.
 
 define generic bind
-    (socket :: <integer>, address :: <socket-address>)
+    (socket :: <integer>, address :: <socket-address>, port :: <port>)
  => ();
 
 define method bind
-    (sock-fd :: <integer>, addr :: <unix-address>) => ()
+    (sock-fd :: <integer>, addr :: <unix-address>, port :: <port>) => ()
   with-stack-structure (sun :: <sockaddr-un*>)
     sun.sun-family := $af-unix;
     sun.sun-path := addr.address-path;
@@ -217,10 +204,10 @@ define method bind
 end method;
 
 define method bind
-    (sock-fd :: <integer>, addr :: <ipv4-address>) => ()
+    (sock-fd :: <integer>, addr :: <ipv4-address>, port :: <port>) => ()
   with-stack-structure (sin :: <sockaddr-in*>)
     sin.sin-family := $af-inet;
-    sin.sin-port := c-htons(addr.address-port);
+    sin.sin-port := c-htons(port);
     inet-pton(addr, pointer-cast(<c-char*>, sin.sin-addr*));
     c-clear-errno();
     if (-1 == c-bind(sock-fd, pointer-cast(<sockaddr*>, sin), size-of(<sockaddr-in>)))
@@ -230,10 +217,10 @@ define method bind
 end method;
 
 define method bind
-    (sock-fd :: <integer>, addr :: <ipv6-address>) => ()
+    (sock-fd :: <integer>, addr :: <ipv6-address>, port :: <port>) => ()
   with-stack-structure (sin6 :: <sockaddr-in6*>)
     sin6.sin6-family := $af-inet6;
-    sin6.sin6-port := c-htons(addr.address-port);
+    sin6.sin6-port := c-htons(port);
     inet-pton(addr, sin6.sin6-addr*);
     c-clear-errno();
     if (-1 == c-bind(sock-fd, pointer-cast(<sockaddr*>, sin6), size-of(<sockaddr-in6>)))
@@ -244,26 +231,39 @@ end method;
 
 define function posix-accept
     (sock-fd :: <integer>)
- => (peer-fd :: <integer>, peer-addr :: <socket-address>)
-  with-stack-structure (peer-addr :: <sockaddr*>)
-    clear-memory!(peer-addr, size-of(<sockaddr>));
-    with-stack-structure (peer-addr-size :: <c-int*>)
-      pointer-value(peer-addr-size) := size-of(<sockaddr>);
-      let peer-fd = with-unix-socket-error ("accept")
-                      c-accept(sock-fd, peer-addr, peer-addr-size)
-                    end;
-      let peer-addr
-        = select (peer-addr.sa-family)
-            // For UNIX sockets there is no peer info so we make a fake address, which
-            // should never be used other than for display (e.g. logging).
-            $af-unix  => make(<unix-address>, string: "[unix]");
-            $af-inet  => sockaddr-to-ipv4-address(pointer-cast(<sockaddr-in*>, peer-addr));
-            $af-inet6 => sockaddr-to-ipv6-address(pointer-cast(<sockaddr-in6*>, peer-addr));
-            otherwise =>
-              socket-error("unexpected address family (%d) in peer address returned"
-                             " by accept", peer-addr.sa-family);
+ => (peer-fd :: <integer>, peer-addr :: <socket-address>, peer-port :: <port>)
+  with-stack-structure (peer-sockaddr :: <sockaddr*>)
+    clear-memory!(peer-sockaddr, size-of(<sockaddr>));
+    with-stack-structure (peer-sockaddr-size :: <c-int*>)
+      pointer-value(peer-sockaddr-size) := size-of(<sockaddr>);
+      let peer-fd
+        = with-unix-socket-error ("accept")
+            c-accept(sock-fd, peer-sockaddr, peer-sockaddr-size)
           end;
-      values(peer-fd, peer-addr)
+      select (peer-sockaddr.sa-family)
+        $af-unix =>
+          // For UNIX sockets there is no peer info so we make a fake address, which
+          // should never be used other than for display (e.g. logging).
+          values(peer-fd,
+                 make(<unix-address>,
+                      string: "[unix]"),
+                 0);
+        $af-inet =>
+          let sin = pointer-cast(<sockaddr-in*>, peer-sockaddr);
+          values(peer-fd,
+                 make(<ipv4-address>,
+                      string: inet-ntop($af-inet, pointer-cast(<c-char*>, sin.sin-addr*))),
+                 c-ntohs(sin.sin-port));
+        $af-inet6 =>
+          let sin6 = pointer-cast(<sockaddr-in6*>, peer-sockaddr);
+          values(peer-fd,
+                 make(<ipv6-address>,
+                      string: inet-ntop($af-inet6, sin6.sin6-addr*)),
+                 c-ntohs(sin6.sin6-port));
+        otherwise =>
+          socket-error("unexpected address family (%d) in peer address returned"
+                         " by accept", peer-sockaddr.sa-family);
+      end
     end
   end
 end function;
@@ -271,9 +271,15 @@ end function;
 define constant <bytes-buffer> = type-union(<bytes>, <machine-word>);
 
 define function recv
-    (sock-fd :: <integer>, buffer :: <bytes-buffer>, buflen :: <uint>, #key flags :: <integer> = 0)
+    (sock-fd :: <integer>, buffer :: <bytes-buffer>, buflen :: <uint>,
+     #key flags :: <integer> = 0)
  => (nbytes :: <integer>)
   with-unix-socket-error ("recv")
+    // hack hack - I couldn't get `define simple-C-mapped-subtype <c-bytes>` (in
+    // unix-c-ffi.dylan) to also export <bytes>.
+    if (instance?(buffer, <bytes>))
+      buffer := byte-storage-address(buffer);
+    end;
     c-recv(sock-fd, buffer, buflen, flags)
   end
 end function;
@@ -324,14 +330,15 @@ define method write-bytes
   let bpos = start;
   while (sent-bytes < total-bytes)
     let n = send(sock.socket-descriptor, bytes, start: bpos, end: epos);
+    format-out("write-bytes: sent %d of %d bytes\n", n, total-bytes); force-out();
     inc!(sent-bytes, n);
     inc!(bpos, n);
   end;
 end method;
 
-define generic connect (sock-fd :: <integer>, addr :: <socket-address>) => ();
+define generic connect (sock-fd :: <integer>, addr :: <socket-address>, #key) => ();
 
-define method connect (sock-fd :: <integer>, addr :: <unix-address>) => ()
+define method connect (sock-fd :: <integer>, addr :: <unix-address>, #key) => ()
   with-stack-structure (sun :: <sockaddr-un*>)
     sun.sun-family := $af-unix;
     sun.sun-path := addr.address-path;
@@ -341,10 +348,11 @@ define method connect (sock-fd :: <integer>, addr :: <unix-address>) => ()
   end;
 end method;
 
-define method connect (sock-fd :: <integer>, addr :: <ipv4-address>) => ()
+define method connect
+    (sock-fd :: <integer>, addr :: <ipv4-address>, #key port :: <port>) => ()
   with-stack-structure (sin :: <sockaddr-in*>)
     sin.sin-family := $af-inet;
-    sin.sin-port := c-htons(addr.address-port);
+    sin.sin-port := c-htons(port);
     inet-pton(addr, pointer-cast(<c-char*>, sin.sin-addr*));
     with-unix-socket-error ("connect")
       c-connect(sock-fd, sin, size-of(<sockaddr-in>));
@@ -352,10 +360,11 @@ define method connect (sock-fd :: <integer>, addr :: <ipv4-address>) => ()
   end;
 end method;
 
-define method connect (sock-fd :: <integer>, addr :: <ipv6-address>) => ()
+define method connect
+    (sock-fd :: <integer>, addr :: <ipv6-address>, #key port :: <port>) => ()
   with-stack-structure (sin6 :: <sockaddr-in6*>)
     sin6.sin6-family := $af-inet6;
-    sin6.sin6-port := c-htons(addr.address-port);
+    sin6.sin6-port := c-htons(port);
     inet-pton(addr, sin6.sin6-addr*);
     with-unix-socket-error ("connect")
       c-connect(sock-fd, sin6, size-of(<sockaddr-in6>));
@@ -371,8 +380,7 @@ define method resolve-host
                                  test: address-equal?);
   make(<host-address>,
        string: name,
-       addresses: addrs,
-       port: 0)                 // temp, need to figure out api better
+       addresses: addrs)
 end method;
 
 // TODO: define method resolve-host (addr :: <ip-address>) => (host :: <host-address>)
@@ -442,7 +450,7 @@ define method get-address-info
   end
 end method;
 
-define function addrinfo-port (info :: <addrinfo*>) => (port :: <uint>)
+define function addrinfo-port (info :: <addrinfo*>) => (port :: <port>)
   let sa = info.ai-addr;
   let family = sa.sa-family;
   c-ntohs(select (family)

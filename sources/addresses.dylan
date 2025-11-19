@@ -1,9 +1,7 @@
 Module: sockets-impl
 
 
-define generic host-port-string (addr :: <socket-address>) => (string :: <string>);
 define generic address-string   (addr :: <socket-address>) => (string :: <string>);
-define generic address-port     (addr :: <ip-address>)     => (port   :: <uint>);
 define generic address-zone     (addr :: <ipv6-address>)   => (zone   :: false-or(<string>));
 define generic address-path     (addr :: <unix-address>)   => (path   :: <string>);
 define generic host-name        (host :: <host-address>)   => (name   :: <string>);
@@ -11,14 +9,11 @@ define generic host-addresses   (host :: <host-address>)   => (addrs  :: <sequen
 
 define generic resolve-host (host-id :: <object>) => (host  :: <host-address>);
 
-define abstract class <socket-address> (<object>)
-  // Whatever uniquely identifies this socket address. For IP addrs this is the
-  // presentation address string; for UNIX it is the file path.
-  constant slot address-string :: <string>, required-init-keyword: string:;
-end class;
+define abstract class <socket-address> (<object>) end;
 
 define abstract class <ip-address> (<socket-address>)
-  constant slot address-port :: <uint>, required-init-keyword: port:;
+  // The presentation address.
+  constant slot address-string :: <string>, required-init-keyword: string:;
 end class;
 
 define class <ipv4-address> (<ip-address>) end;
@@ -30,23 +25,17 @@ end class;
 // Holds all known addresses for a host and when establishing connections those addresses
 // are tried in turn until one works.
 define class <host-address> (<ip-address>)
-  slot host-addresses :: <sequence> = #[],
-    init-keyword: addresses:;
+  constant slot host-addresses :: <sequence>, required-init-keyword: addresses:;
 end class;
-
-// TODO: unignore
-ignore(host-addresses, host-addresses-setter);
 
 define method host-name (addr :: <host-address>) => (name :: <string>)
   addr.address-string
 end method;
 
 // The Windows implementation will support this too, so it is oddly not UNIX specific.
-define class <unix-address> (<socket-address>) end;
-
-define method address-path (addr :: <unix-address>) => (path :: <string>)
-  addr.address-string
-end method;
+define class <unix-address> (<socket-address>)
+  constant slot address-path :: <string>, required-init-keyword: path:;
+end class;
 
 // --------------------------------------------------------------------------------
 // Address instantiation
@@ -66,7 +55,7 @@ end method;
 
 define method make
     (class == <ip-address>, #rest initargs, #key) => (addr :: <ip-address>)
-  apply(next-method, <socket-address>, initargs)
+  apply(make, <socket-address>, initargs)
 end method;
 
 // --------------------------------------------------------------------------------
@@ -97,29 +86,32 @@ define method print-object
 end method;
 
 define method host-port-string
-    (addr :: <ipv4-address>) => (string :: <string>)
-  concatenate(addr.address-string, ":", addr.address-port.integer-to-string)
+    (addr :: <ipv4-address>, port :: <port>) => (string :: <string>)
+  concatenate(addr.address-string, ":", port.integer-to-string)
 end method;
 
 define method host-port-string
-    (addr :: <ipv6-address>) => (string :: <string>)
+    (addr :: <ipv6-address>, port :: <port>) => (string :: <string>)
   let zone = addr.address-zone;
   let z = iff(zone, concatenate("%", zone), "");
-  concatenate("[", addr.address-string, z, "]:", addr.address-port.integer-to-string)
+  concatenate("[", addr.address-string, z, "]:", port.integer-to-string)
 end method;
 
 define method host-port-string
-    (addr :: <host-address>) => (string :: <string>)
-  concatenate(addr.host-name, ":", addr.address-port.integer-to-string)
+    (addr :: <host-address>, port :: <port>) => (string :: <string>)
+  concatenate(addr.host-name, ":", port.integer-to-string)
 end method;
 
 define method host-port-string
-    (addr :: <unix-address>) => (string :: <string>)
+    (addr :: <unix-address>, port :: <port>) => (string :: <string>)
   concatenate("[", addr.address-path, "]") // there is no port
 end method;
 
 // --------------------------------------------------------------------------------
 // Address utilities
+
+// I'm not a big believer in writing new methods on `=` because it can be difficult to
+// track down callers and make the calling code less clear.
 
 define generic address-equal?
     (a1 :: <socket-address>, a2 :: <socket-address>) => (equal? :: <boolean>);

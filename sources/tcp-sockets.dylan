@@ -21,12 +21,16 @@ end method;
 
 define method accept
     (sock :: <tcp-server-socket>, #key)
- => (sock :: <tcp-client-socket>, peer-addr :: <socket-address>)
-  let (peer-sd, peer-addr) = posix-accept(sock.socket-descriptor);
+ => (sock :: <tcp-client-socket>, peer-addr :: <socket-address>, peer-port :: <port>)
+  let (peer-sd, peer-addr, peer-port) = posix-accept(sock.socket-descriptor);
   values(make(client-socket-class(sock),
+              // Providing a descriptor signals to the `make` method that this is accept
+              // making the socket.
               descriptor: peer-sd,
-              address: peer-addr),
-         peer-addr)
+              address: peer-addr,
+              port: peer-port),
+         peer-addr,
+         peer-port)
 end method;
 
 // --------------------------------------------------------------------------------

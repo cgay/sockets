@@ -15,23 +15,22 @@ define library sockets
 end library;
 
 // This module is separated out so that its names can be exported from both sockets and
-// posix-sockets without conflict. That way users don't have to use it explicitly.
+// posix-sockets without conflict and users don't have to use it explicitly.
 define module socket-addresses
   create
     <socket-address>,
       address-string,
       address-family,
       address-equal?,
+      <unix-address>,
+        address-path,
       <ip-address>,
-        address-port,
         <ipv4-address>,
         <ipv6-address>,
           address-zone,
         <host-address>,
           host-name,
           host-addresses,
-      <unix-address>,
-        address-path,
     host-port-string,
     resolve-host;
 end module;

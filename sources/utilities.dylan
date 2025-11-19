@@ -12,3 +12,5 @@ end function;
 define class <invalid-ip-address> (<socket-error>) end;
 
 define constant <bytes> = type-union(<byte-vector>, <byte-string>);
+
+define constant <port> = limited(<integer>, min: 0, max: #xffff);
