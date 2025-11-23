@@ -132,9 +132,6 @@ define c-function c-close
   result status :: <c-int>;     // 0 = success
 end c-function;
 
-// TODO: unignore
-ignore(c-close);
-
 define c-struct <sockaddr>
         slot sa-len    :: <c-unsigned-char>;
         slot sa-family :: <c-unsigned-char>;

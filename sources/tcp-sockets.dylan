@@ -45,3 +45,10 @@ define method make
         platform-socket-class(class),
         initargs)
 end method;
+
+define method close (sock :: <tcp-client-socket>, #key abort? :: <boolean>) => ()
+  unless (abort?)
+    // close(sock.socket-stream);  // TODO: streaming sockets
+  end;
+  next-method()
+end method;

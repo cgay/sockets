@@ -14,7 +14,7 @@ define generic client-socket-class
     (sock :: <server-socket>)
  => (class :: subclass(<client-socket>));
 
-define open abstract class <socket> (<object>)
+define open abstract class <socket> (<closable-object>)
   // Both Unix and Winsock2 use integer socket descriptors so we'll consider this
   // universal to all sockets.
   constant slot socket-descriptor :: <uint>,

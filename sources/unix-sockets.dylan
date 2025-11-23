@@ -268,22 +268,6 @@ define function posix-accept
   end
 end function;
 
-define constant <bytes-buffer> = type-union(<bytes>, <machine-word>);
-
-define function recv
-    (sock-fd :: <integer>, buffer :: <bytes-buffer>, buflen :: <uint>,
-     #key flags :: <integer> = 0)
- => (nbytes :: <integer>)
-  with-unix-socket-error ("recv")
-    // hack hack - I couldn't get `define simple-C-mapped-subtype <c-bytes>` (in
-    // unix-c-ffi.dylan) to also export <bytes>.
-    if (instance?(buffer, <bytes>))
-      buffer := byte-storage-address(buffer);
-    end;
-    c-recv(sock-fd, buffer, buflen, flags)
-  end
-end function;
-
 define method read-bytes
     (sock-fd :: <uint>, buffer :: <bytes>,
      #key start: bpos :: <uint> = 0, end: epos :: <uint> = buffer.size,
@@ -294,10 +278,10 @@ define method read-bytes
   let nbytes = 0;
   iterate loop ()
     if (nbytes < total)
-      let n = recv(sock-fd,
-                   byte-storage-offset-address(buffer, bpos),
-                   total - nbytes,
-                   flags: flags);
+      let n = with-unix-socket-error ("recv")
+                let address = byte-storage-offset-address(buffer, bpos);
+                c-recv(sock-fd, address, total - nbytes, flags)
+              end;
       if (n > 0)                // 0 means socket closed
         inc!(nbytes, n);
         inc!(bpos, n);
@@ -467,4 +451,13 @@ end method;
 
 define method ensure-dylan-string (c-string :: <c-string>) => (s :: <string>)
   as(<byte-string>, c-string)   // gonna go ahead and assume this does a copy.
+end method;
+
+
+// Implements the <closable-object> protocol.  `abort?` is handled by more specific
+// socket classes, i.e., <tcp-client-socket>.
+define method close (sock :: <socket>, #key abort? :: <boolean>) => ()
+  with-unix-socket-error ("close")
+    c-close(sock.socket-descriptor)
+  end;
 end method;
