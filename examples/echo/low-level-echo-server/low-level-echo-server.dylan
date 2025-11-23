@@ -1,7 +1,7 @@
 Module: low-level-echo-server
 
 // The purpose of this echo server implementation is to show the use of low level sockets
-// interfaces: socket, bind, listen, posix-accept, send, and recv.
+// interfaces: socket, bind, listen, posix-accept, write-bytes, and read-bytes.
 
 // This implementation only handles a single client connection; see threaded-echo-server
 // for a more complete server example.
@@ -29,13 +29,16 @@ define function main ()
   format-out("Waiting for connections on %s\n", host-port-string(addr, port));
   force-out();
   let (peer-fd, peer-addr, peer-port) = posix-accept(server-fd);
-  format-out("Connection accepted from %s.\n", host-port-string(peer-addr, peer-port));
+  let hostport = host-port-string(peer-addr, peer-port);
+  format-out("Connection accepted from %s.\n", hostport);
   force-out();
   let buffer = make(<byte-string>, size: 16384);
   iterate loop ()
-    let nbytes = recv(peer-fd, buffer, buffer.size);
+    let nbytes = read-bytes(peer-fd, buffer);
     if (nbytes > 0)
-      send(peer-fd, buffer, end: nbytes);
+      format-out("Echoing %d bytes to %s.\n", nbytes, hostport);
+      force-out();
+      write-bytes(peer-fd, buffer, end: nbytes);
       loop();
     end;
   end;

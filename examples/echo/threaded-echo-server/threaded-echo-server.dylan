@@ -41,13 +41,13 @@ end function;
 define function peer-top-level
     (peer-socket :: <tcp-client-socket>, peer-id :: <string>)
   block ()
+    let buffer = make(<byte-string>, size: 1024);
     iterate loop ()
-      let (data, nbytes) = read-bytes(peer-socket);
+      let nbytes = read-bytes(peer-socket, buffer);
       if (nbytes > 0)
-        let line = as(<byte-string>, copy-seq(data, end: nbytes));
-        format-out("echoing %= from %s\n", line, peer-id);
+        format-out("echoing %d bytes from %s\n", nbytes, peer-id);
         force-out();
-        write-bytes(peer-socket, line);
+        write-bytes(peer-socket, buffer, end: nbytes);
         loop();
       end;
     end;

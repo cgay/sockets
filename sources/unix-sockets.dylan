@@ -284,11 +284,11 @@ define function recv
   end
 end function;
 
-// The unix implementation of read-bytes:sockets.
-define method %read-bytes
-    (sock-fd :: <integer>, buffer :: <bytes>, bpos :: <uint>, epos :: <uint>,
-     #key fill-buffer? :: <boolean>)
- => (bytes :: <bytes>, nbytes :: <uint>)
+define method read-bytes
+    (sock-fd :: <uint>, buffer :: <bytes>,
+     #key start: bpos :: <uint> = 0, end: epos :: <uint> = buffer.size,
+          fill-buffer? :: <boolean>)
+ => (nbytes :: <uint>)
   let flags = 0;                // TODO
   let total = epos - bpos;
   let nbytes = 0;
@@ -307,30 +307,22 @@ define method %read-bytes
       end
     end
   end;
-  values(buffer, nbytes)
+  nbytes
 end method;
 
-define function send
-    (sock-fd :: <integer>, buffer :: <bytes>,
-     #key flags :: <integer> = 0,
-          start: bpos :: <uint> = 0, end: epos :: <integer> = buffer.size)
- => (nbytes :: <integer>)       // -1 = error
-  with-unix-socket-error ("send")
-    c-send(sock-fd, byte-storage-offset-address(buffer, bpos), epos - bpos, flags)
-  end
-end function;
-
-// The non-streaming interface exported from `sockets`.
 define method write-bytes
-    (sock :: <socket>, bytes :: <bytes>,
-     #key start :: <uint> = 0, end: epos :: <uint> = bytes.size)
+    (sock-fd :: <uint>, bytes :: <bytes>,
+     #key start: bpos :: <uint> = 0, end: epos :: <uint> = bytes.size)
  => ()
-  let total-bytes = epos - start;
+  let flags = 0;                // TODO
+  let total-bytes = epos - bpos;
   let sent-bytes = 0;
-  let bpos = start;
   while (sent-bytes < total-bytes)
-    let n = send(sock.socket-descriptor, bytes, start: bpos, end: epos);
-    format-out("write-bytes: sent %d of %d bytes\n", n, total-bytes); force-out();
+    let address = byte-storage-offset-address(bytes, bpos);
+    let n = with-unix-socket-error ("send")
+              c-send(sock-fd, address, epos - bpos, flags)
+            end;
+    //format-out("write-bytes: sent %d of %d bytes\n", n, total-bytes); force-out();
     inc!(sent-bytes, n);
     inc!(bpos, n);
   end;

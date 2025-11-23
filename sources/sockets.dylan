@@ -21,9 +21,10 @@ define open abstract class <socket> (<object>)
     required-init-keyword: descriptor:;
   constant slot socket-address :: <socket-address>,
     required-init-keyword: address:;
-
-  slot %read-buffer :: <bytes> = "";
 end class;
+
+define constant <socket-designator>
+  = type-union(<socket>, <uint>);
 
 // TODO: The only reason we distinguish client and server sockets is to limit which
 // functions apply to them. If we didn't do that you could call `accept` on a "client
@@ -44,43 +45,28 @@ define generic accept
 
 // Part of the "mid-level API", write bytes directly to the socket without using streams.
 define generic write-bytes
-    (sock :: <socket>, bytes :: <bytes>, #key start, end: _end)
+    (sock :: <socket-designator>, bytes :: <bytes>, #key start, end: _end)
  => ();
 
-define constant $default-read-buffer-size :: <uint> = 16384;
-
-define method socket-read-buffer
-    (sock :: <socket>) => (buffer :: <bytes>)
-  if (sock.%read-buffer = "")
-    sock.%read-buffer := make(<byte-vector>, size: $default-read-buffer-size);
-  else
-    sock.%read-buffer
-  end
+define method write-bytes
+    (sock :: <socket>, bytes :: <bytes>,
+     #key start :: <uint> = 0, end: epos :: <uint> = bytes.size)
+ => ()
+  write-bytes(sock.socket-descriptor, bytes, start: start, end: epos)
 end method;
 
-// Read bytes into either the provided <bytes> `buffer` or a newly allocated buffer.  If
-// `start` and/or `end` are provided they limit the part of the buffer that is used. If
-// `fill-buffer?` is true, data is read into `buffer` until it is full or the connection
-// is closed.  With the default values a newly allocated buffer is returned with whatever
-// data was available, up to the size of the implementation's default buffers, which is
-// unspecified.  Callers should never modify the returned buffer unless they explicitly
-// allocated it.
+// Read bytes into `buffer`.  If `start` and/or `end` are provided they limit the part of
+// the buffer that is used. If `fill-buffer?` is true, data is read into `buffer` until
+// it is full or the connection is closed.
 define generic read-bytes
-    (sock :: <socket>, #key buffer, start, end: _end, fill-buffer?)
- => (bytes :: <bytes>, nbytes :: <uint>);
+    (sock :: <socket-designator>, buffer :: <bytes>, #key start, end: _end, fill-buffer?)
+ => (nbytes :: <uint>);
 
 define method read-bytes
-    (sock :: <socket>,
-     #key buffer :: false-or(<bytes>),
-          start: bpos :: <uint> = 0, end: epos :: <uint?>,
+    (sock :: <socket>, buffer :: <bytes>,
+     #key start: bpos :: <uint> = 0, end: epos :: <uint> = buffer.size,
           fill-buffer? :: <boolean>)
- => (bytes :: <bytes>, nbytes :: <uint>)
-  let buffer = buffer | sock.socket-read-buffer;
-  let epos = epos | buffer.size;
-  let length = epos - bpos;
-  if (epos > buffer.size)
-    socket-error("read-bytes buffer (%d bytes) is too small for start: %d, end: %d",
-                 buffer.size, bpos, epos);
-  end;
-  %read-bytes(sock.socket-descriptor, buffer, bpos, epos)
+ => (nbytes :: <uint>)
+  read-bytes(sock.socket-descriptor, buffer,
+             start: bpos, end: epos, fill-buffer?: fill-buffer?)
 end method;

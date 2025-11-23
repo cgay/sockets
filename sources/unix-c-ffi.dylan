@@ -42,7 +42,7 @@ end c-function;
 // --------------------------------------------------------------------------------
 // Sockets interfaces
 
-// This enables callers to pass byte-storage-offset-address(buffer, i) to send/recv.
+// This enables callers to pass byte-storage-offset-address(buffer, i) to c-send/c-recv.
 define simple-C-mapped-subtype <c-bytes> (<C-void*>)
   export-map <machine-word>,
     export-function: identity;

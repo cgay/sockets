@@ -1,7 +1,7 @@
 Module: low-level-echo-client
 
 // The purpose of this echo client implementation is to show how to use the low-level
-// sockets interfaces: socket, connect, send, and recv.
+// sockets interfaces: socket, connect, write-bytes, and read-bytes.
 
 // NOTE: This implementation of the echo client can deadlock if too much data is sent
 // because it attempts (in a single thread) to send ALL data and then once that data has
@@ -27,7 +27,7 @@ define function main ()
   let port = iff(args.size > 1,
                  string-to-integer(args[1]),
                  0);
-  let addr = make(<socket-address>, string: address, port: port);
+  let addr = make(<socket-address>, string: address);
   let sock-fd = socket(addr.address-family, $sock-stream, $af-unspec);
   connect(sock-fd, addr, port: port);
   format-out("Connected to %s\n", host-port-string(addr, port));
@@ -36,11 +36,10 @@ define function main ()
   iterate loop ()
     let input = read-line(*standard-input*, on-end-of-stream: #f);
     if (input & input ~= ".")
-      send(sock-fd, input);
+      write-bytes(sock-fd, input);
       let buffer = make(<byte-string>, size: input.size);
-      let nbytes = recv(sock-fd, buffer, buffer.size);
-      let response = copy-sequence(buffer, end: nbytes);
-      format-out("Received echo: %s\n", response);
+      let nbytes = read-bytes(sock-fd, buffer, fill-buffer?: #t);
+      format-out("Received echo: %s\n", copy-sequence(buffer, end: nbytes));
       force-out();
       loop();
     end;

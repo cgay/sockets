@@ -16,8 +16,9 @@ end library;
 
 // This module is separated out so that its names can be exported from both sockets and
 // posix-sockets without conflict and users don't have to use it explicitly.
-define module socket-addresses
+define module socket-shared
   create
+    // Addresses
     <socket-address>,
       address-string,
       address-family,
@@ -31,8 +32,14 @@ define module socket-addresses
         <host-address>,
           host-name,
           host-addresses,
+
     host-port-string,
-    resolve-host;
+    resolve-host,
+
+    // Non-streaming read/write
+    <bytes>,
+    read-bytes,
+    write-bytes;
 end module;
 
 // Low-level POSIX socket interface. This provides a slightly higher-level API than
@@ -42,7 +49,7 @@ end module;
 // (2) It accepts and returns <socket-address> objects instead of requiring the use of
 //     <sockaddr*> et al.
 define module posix-sockets
-  use socket-addresses, export: all;
+  use socket-shared, export: all;
 
   create
     $af-unspec, $af-unix, $af-inet, $af-inet6,
@@ -53,8 +60,6 @@ define module posix-sockets
     bind,
     connect,
     listen,
-    recv,
-    send,
     socket;
 
 /* Unimplemented POSIX calls:
@@ -100,7 +105,7 @@ end module posix-sockets;
 
 // High-level socket interface
 define module sockets
-  use socket-addresses, export: all;
+  use socket-shared, export: all;
   create
     <socket>,                   // abstract
     <client-socket>,
@@ -115,17 +120,12 @@ define module sockets
 
     accept,
 
-    // Non-streaming read/write
-    <bytes>,
-    read-bytes,
-    write-bytes,
-
     <socket-error>,
     <invalid-ip-address>;
 end module sockets;
 
 define module sockets-impl
-  use socket-addresses;
+  use socket-shared;
   use posix-sockets,
     rename: { accept => %accept };
   use sockets;
