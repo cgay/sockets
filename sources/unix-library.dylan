@@ -10,8 +10,7 @@ define library sockets
 
   export
     sockets,                    // High level API
-    posix-sockets,              // Low level POSIX API.
-    sockets-impl;
+    posix-sockets;              // Low level POSIX API.
 end library;
 
 // This module is separated out so that its names can be exported from both sockets and
@@ -56,22 +55,37 @@ define module posix-sockets
     $sock-stream, $sock-dgram, $sock-raw, $sock-seqpacket,
     $somaxconn,
 
-    posix-accept,               // conflicts with accept:sockets. FIXME
-    bind,
-    connect,
-    listen,
-    socket;
+    // C-FFI bindings for POSIX calls. Some have variants without the "c-" prefix which
+    // are slightly higher level. Those are probably what you want.
+    c-inet-ntop, inet-ntop,     // network to presentation
+    c-inet-pton, inet-pton,     // presentation to network
+    c-htons,                    // host to network short
+    c-ntohs,                    // network to host short
+    c-getaddrinfo,
+    c-freeaddrinfo,
+    c-accept, posix-accept,     // conflicts with accept:sockets. FIXME
+    c-bind, bind,
+    c-close,
+    c-connect, connect,
+    c-listen, listen,
+    c-socket, socket,
+    c-recv,
+    c-send,
+    c-getsockopt, c-setsockopt,
+    c-errno,
+    c-clear-errno,
+    c-h-errno,
+    c-clear-h-errno,
+    c-strerror-r;
 
 /* Unimplemented POSIX calls:
     accept4()
-    close()
     fcntl()
     freeaddrinfo()
     getaddrinfo()
     getnameinfo()
     getpeername()
     getsockname()
-    getsockopt()
     poll()
     ppoll()
     pselect()
@@ -81,7 +95,6 @@ define module posix-sockets
     select()
     sendmsg()
     sendto()
-    setsockopt()
     shutdown()
     sockatmark()
     socketpair()
@@ -117,11 +130,48 @@ define module sockets
 
     socket-address,
     socket-descriptor,
+    socket-option, socket-option-setter,
 
     accept,
 
     <socket-error>,
-    <invalid-ip-address>;
+    <invalid-ip-address>,
+
+    // Socket options
+    $persist-timeout,
+    $so-acceptconn,
+    $so-broadcast,
+    $so-debug,
+    $so-dontroute,
+    $so-error,
+    $so-keepalive,
+    $so-linger,
+    $so-linger-sec,
+    $so-oobinline,
+    $so-rcvbuf,
+    $so-rcvlowat,
+    $so-rcvtimeo,
+    $so-reuseaddr,
+    $so-sndbuf,
+    $so-sndlowat,
+    $so-sndtimeo,
+    $so-type,
+    $tcp-connection-info,
+    $tcp-connectiontimeout,
+    $tcp-enable-ecn,
+    $tcp-fastopen,
+    $tcp-keepalive,
+    $tcp-keepcnt,
+    $tcp-keepintvl,
+    $tcp-maxseg,
+    $tcp-nodelay,
+    $tcp-noopt,
+    $tcp-nopush,
+    $tcp-notsent-lowat,
+    $tcp-rxt,
+    $tcp-rxt-findrop,
+    $tcp-sendmoreacks,
+    $udp-nocksum;
 end module sockets;
 
 define module sockets-impl

@@ -15,5 +15,4 @@ define module sockets-test-suite
 
   use posix-sockets;
   use sockets;
-  use sockets-impl;
 end module;

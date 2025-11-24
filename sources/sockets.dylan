@@ -70,3 +70,22 @@ define method read-bytes
   read-bytes(sock.socket-descriptor, buffer,
              start: bpos, end: epos, fill-buffer?: fill-buffer?)
 end method;
+
+define generic socket-option
+    (sock :: <socket-designator>, option :: <socket-option>)
+ => (value);
+
+define generic socket-option-setter
+    (new-value, sock :: <socket-designator>, option :: <socket-option>)
+ => (new-value);
+
+define method socket-option
+    (sock :: <socket>, option :: <socket-option>) => (value)
+  socket-option(sock.socket-descriptor, option)
+end method;
+
+define method socket-option-setter
+    (new-value, sock :: <socket>, option :: <socket-option>)
+ => (new-value)
+  socket-option(sock.socket-descriptor, option) := new-value
+end method;

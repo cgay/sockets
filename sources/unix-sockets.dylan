@@ -461,3 +461,109 @@ define method close (sock :: <socket>, #key abort? :: <boolean>) => ()
     c-close(sock.socket-descriptor)
   end;
 end method;
+
+define enum-class <protocol-level> (<object>)
+  constant slot protocol-level-value :: <uint>, required-init-keyword: value:;
+  constant slot protocol-level-name :: <string>, required-init-keyword: name:;
+
+  $ipproto-tcp(name: "IPPROTO_TCP", value: 6);
+  $ipproto-udp(name: "IPPROTO_UDP", value: 17);
+  $sol-socket (name: "SOL_SOCKET",  value: #xffff);
+end enum-class;
+
+ignore($protocol-level-instances);
+
+// This is not a complete list of options and it may not be the same on all platforms.
+// Users may make their own instances of this class if needed, or call c-setsockopt.
+define enum-class <socket-option> (<object>)
+  constant slot socket-option-name :: <string>,
+    required-init-keyword: name:;
+  constant slot socket-option-level :: <protocol-level>,
+    required-init-keyword: level:;
+  constant slot socket-option-value :: <uint>, // option "name" in POSIX terminology
+    required-init-keyword: value:;
+  constant slot socket-option-read-only? :: <boolean> = #f,
+    init-keyword: read-only?:;
+
+  $udp-nocksum(name: "UDP_NOCKSUM", level: $ipproto-udp, value: 1);
+
+  $tcp-nodelay           (name: "TCP_NODELAY",           level: $ipproto-tcp, value: #x01);
+  $tcp-maxseg            (name: "TCP_MAXSEG",            level: $ipproto-tcp, value: #x02);
+  $tcp-nopush            (name: "TCP_NOPUSH",            level: $ipproto-tcp, value: #x04);
+  $tcp-noopt             (name: "TCP_NOOPT",             level: $ipproto-tcp, value: #x08);
+  $tcp-keepalive         (name: "TCP_KEEPALIVE",         level: $ipproto-tcp, value: #x10);
+  $tcp-connectiontimeout (name: "TCP_CONNECTIONTIMEOUT", level: $ipproto-tcp, value: #x20);
+  $persist-timeout       (name: "PERSIST_TIMEOUT",       level: $ipproto-tcp, value: #x40);
+  $tcp-rxt               (name: "TCP_RXT_CONNDROPTIME",  level: $ipproto-tcp, value: #x80);
+  $tcp-rxt-findrop       (name: "TCP_RXT_FINDROP",       level: $ipproto-tcp, value: #x100);
+  $tcp-keepintvl         (name: "TCP_KEEPINTVL",         level: $ipproto-tcp, value: #x101);
+  $tcp-keepcnt           (name: "TCP_KEEPCNT",           level: $ipproto-tcp, value: #x102);
+  $tcp-sendmoreacks      (name: "TCP_SENDMOREACKS",      level: $ipproto-tcp, value: #x103);
+  $tcp-enable-ecn        (name: "TCP_ENABLE_ECN",        level: $ipproto-tcp, value: #x104);
+  $tcp-fastopen          (name: "TCP_FASTOPEN",          level: $ipproto-tcp, value: #x105);
+  $tcp-connection-info   (name: "TCP_CONNECTION_INFO",   level: $ipproto-tcp, value: #x106);
+  $tcp-notsent-lowat     (name: "TCP_NOTSENT_LOWAT",     level: $ipproto-tcp, value: #x201);
+
+  // https://pubs.opengroup.org/onlinepubs/9799919799/functions/V2_chap02.html#tag_16_10_16
+  $so-acceptconn(name: "SO_ACCEPTCONN", level: $sol-socket, value: #x0002, read-only?: #t);
+  $so-broadcast (name: "SO_BROADCAST",  level: $sol-socket, value: #x0020);
+  $so-debug     (name: "SO_DEBUG",      level: $sol-socket, value: #x0001);
+//$so-domain    (name: "SO_DOMAIN",     level: $sol-socket, value: ???, read-only?: #t); // Not on macOS
+  $so-dontroute (name: "SO_DONTROUTE",  level: $sol-socket, value: #x0010);
+  $so-error     (name: "SO_ERROR",      level: $sol-socket, value: #x1007, read-only?: #t);
+  $so-keepalive (name: "SO_KEEPALIVE",  level: $sol-socket, value: #x0008);
+  $so-linger    (name: "SO_LINGER",     level: $sol-socket, value: #x0080);
+  $so-linger-sec(name: "SO_LINGER_SEC", level: $sol-socket, value: #x1080);
+  $so-oobinline (name: "SO_OOBINLINE",  level: $sol-socket, value: #x0100);
+//$so-protocol  (name: "SO_PROTOCOL",   level: $sol-socket, value: ???, read-only?: #t); // Not on macOS
+  $so-reuseaddr (name: "SO_REUSEADDR",  level: $sol-socket, value: #x0004);
+  $so-sndbuf    (name: "SO_SNDBUF",     level: $sol-socket, value: #x1001);
+  $so-rcvbuf    (name: "SO_RCVBUF",     level: $sol-socket, value: #x1002);
+  $so-sndlowat  (name: "SO_SNDLOWAT",   level: $sol-socket, value: #x1003);
+  $so-rcvlowat  (name: "SO_RCVLOWAT",   level: $sol-socket, value: #x1004);
+  $so-sndtimeo  (name: "SO_SNDTIMEO",   level: $sol-socket, value: #x1005);
+  $so-rcvtimeo  (name: "SO_RCVTIMEO",   level: $sol-socket, value: #x1006);
+  $so-type      (name: "SO_TYPE",       level: $sol-socket, value: #x1008, read-only?: #t);
+end enum-class;
+
+ignore($socket-option-instances);
+
+// TODO: So far we only support integer-valued socket options.
+//       Should at least support "struct linger" and "struct timeval".
+
+define method socket-option
+    (sock-fd :: <uint>, option :: <socket-option>) => (value)
+  with-stack-structure (option-value :: <c-int*>)
+    with-stack-structure (option-len :: <socklen-t*>)
+      pointer-value(option-len) := size-of(<c-int>);
+      with-unix-socket-error ("getsockopt")
+        c-getsockopt(sock-fd,
+                     option.socket-option-level.protocol-level-value,
+                     option.socket-option-value, // "option_name"
+                     option-value,
+                     option-len)
+      end;
+    end;
+    pointer-value(option-value)
+  end
+end method;
+
+define method socket-option-setter
+    (new-value :: <integer>, sock-fd :: <uint>, option :: <socket-option>)
+ => (new-value)
+  if (option.socket-option-read-only?)
+    socket-error("%s option %s is read-only",
+                 option.socket-option-level.protocol-level-name,
+                 option.socket-option-name);
+  end;
+  with-stack-structure (option-value :: <c-int*>)
+    pointer-value(option-value) := new-value;
+    with-unix-socket-error ("setsockopt")
+      c-setsockopt(sock-fd,
+                   option.socket-option-level.protocol-level-value,
+                   option.socket-option-value, // "option_name"
+                   option-value,
+                   size-of(<c-int>))
+    end;
+  end;
+end method;

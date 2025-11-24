@@ -73,17 +73,14 @@ define c-struct <addrinfo>
   slot ai-family    :: <c-int>;
   slot ai-socktype  :: <c-int>;
   slot ai-protocol  :: <c-int>;
-  slot ai-addrlen   :: <socklen-t>;
-  slot ai-canonname :: <c-char*>;
-  slot ai-addr      :: <sockaddr*>;
-  slot ai-next      :: <addrinfo*>;
+  constant slot ai-addrlen   :: <socklen-t>;
+  constant slot ai-canonname :: <c-char*>;
+  constant slot ai-addr      :: <sockaddr*>;
+  constant slot ai-next      :: <addrinfo*>;
   pointer-type-name: <addrinfo*>;
 end c-struct;
 
-// TODO: remove this
-ignore(ai-flags, ai-family, ai-socktype, ai-protocol, ai-addrlen, ai-canonname, ai-addr, ai-next,
-          ai-flags-setter, ai-family-setter, ai-socktype-setter, ai-protocol-setter, ai-addrlen-setter,
-          ai-canonname-setter, ai-addr-setter, ai-next-setter);
+ignore(ai-flags, ai-addrlen);
 
 define c-pointer-type <addrinfo**> => <addrinfo*>;
 
@@ -96,17 +93,11 @@ define c-function c-getaddrinfo
   result status :: <c-int>;     // 0 = success
 end c-function;
 
-// TODO: unignore
-ignore(c-getaddrinfo);
-
 // Frees the entire linked list of addrinfos returned from c-getaddrinfo.
 define c-function c-freeaddrinfo
   c-name: "freeaddrinfo";
   parameter ai :: <addrinfo*>;
 end c-function;
-
-// TODO: unignore
-ignore(c-freeaddrinfo);
 
 define c-function c-socket
   c-name: "socket";
@@ -133,13 +124,13 @@ define c-function c-close
 end c-function;
 
 define c-struct <sockaddr>
-        slot sa-len    :: <c-unsigned-char>;
-        slot sa-family :: <c-unsigned-char>;
-  array slot sa-data   :: <c-char>, length: 14;
+  constant slot sa-len    :: <c-unsigned-char>;
+  constant slot sa-family :: <c-unsigned-char>;
+  array    slot sa-data   :: <c-char>, length: 14;
   pointer-type-name: <sockaddr*>;
 end c-struct;
 
-ignore(sa-len, sa-data, sa-len-setter, sa-family-setter, sa-data-setter);
+ignore(sa-len, sa-data, sa-data-setter);
 
 define constant $sun-path-size = 104;
 
@@ -157,7 +148,7 @@ define function sun-path (sun :: <sockaddr-un*>) => (path :: <string>)
   let path = make(<byte-string>, size: $sun-path-size, fill: '\0');
   iterate loop (i = 0)
     if (i == $sun-path-size)
-      socket-error("UNIX socket path not terminated");
+      socket-error("UNIX socket path not zero terminated");
     else
       let ch = %sun-path(sun, i);
       if (ch == 0)
@@ -263,6 +254,26 @@ define c-function c-connect
   parameter sock-fd :: <c-int>;
   parameter sockaddr :: <sockaddr*>;
   parameter address_len :: <socklen-t>;
+  result status :: <c-int>;
+end c-function;
+
+define c-function c-getsockopt
+  c-name: "getsockopt";
+  parameter socket      :: <c-int>;
+  parameter level       :: <c-int>;
+  parameter option-name :: <c-int>;
+  parameter option-value :: <c-void*>;
+  parameter option-len  :: <socklen-t*>;
+  result status :: <c-int>;
+end c-function;
+
+define c-function c-setsockopt
+  c-name: "setsockopt";
+  parameter socket       :: <c-int>;
+  parameter level        :: <c-int>;
+  parameter option-name  :: <c-int>;
+  parameter option-value :: <c-void*>;
+  parameter option-len   :: <socklen-t>;
   result status :: <c-int>;
 end c-function;
 
