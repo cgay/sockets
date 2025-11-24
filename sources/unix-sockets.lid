@@ -5,7 +5,6 @@ Files: unix-library
        addresses
        unix-sockets
        sockets
-       streams
        tcp-sockets
        udp-sockets
 C-source-files: unix-helpers.c

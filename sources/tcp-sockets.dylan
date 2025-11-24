@@ -4,7 +4,7 @@ Module: sockets-impl
 // --------------------------------------------------------------------------------
 // TCP server sockets
 
-define abstract class <tcp-server-socket> (<socket-stream-mixin>, <server-socket>)
+define abstract class <tcp-server-socket> (<server-socket>)
 end class;
 
 define method make
@@ -36,7 +36,7 @@ end method;
 // --------------------------------------------------------------------------------
 // TCP client sockets
 
-define abstract class <tcp-client-socket> (<socket-stream-mixin>, <client-socket>)
+define abstract class <tcp-client-socket> (<client-socket>)
 end class;
 
 define method make
@@ -48,7 +48,8 @@ end method;
 
 define method close (sock :: <tcp-client-socket>, #key abort? :: <boolean>) => ()
   unless (abort?)
-    // close(sock.socket-stream);  // TODO: streaming sockets
+    // TODO: Can/should we turn off the SO_LINGER option before closing to avoid pushing
+    // untransmitted data. Check what OD does. i.e., is abort? just about stream buffers?
   end;
   next-method()
 end method;
