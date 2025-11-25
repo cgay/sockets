@@ -3,12 +3,12 @@
         "uncommon-dylan"
     ],
     "dev-dependencies": [ "testworks" ],
-    "description": "YOUR DESCRIPTION HERE",
+    "description": "Sockets library",
     "name": "sockets",
     "version": "0.1.0",
-    "url": "https://github.com/cgay/sockets",
-    "keywords": [ ],
-    "contact": "https://github.com/cgay/sockets/issues",
-    "license": "",
+    "url": "https://codeberg.org/cgay/sockets.git",
+    "keywords": [ "network" ],
+    "contact": "https://codeberg.org/cgay/sockets/issues",
+    "license": "MIT",
     "license-url": ""
 }
