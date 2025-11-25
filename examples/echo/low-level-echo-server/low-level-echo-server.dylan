@@ -18,11 +18,10 @@ define function main ()
                """, application-name());
     exit-application(2);
   end;
-  let address = args[0];
+  let addr = make(<socket-address>, string: args[0]);
   let port = iff(args.size > 1,
                  string-to-integer(args[1]),
                  0);
-  let addr = make(<socket-address>, string: address, port: port);
   let server-fd = socket(addr.address-family, $sock-stream, $af-unspec);
   bind(server-fd, addr, port);
   listen(server-fd, backlog: 10);

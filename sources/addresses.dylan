@@ -43,19 +43,48 @@ end class;
 define method make
     (class == <socket-address>, #rest initargs, #key string :: <string>)
  => (addr :: <socket-address>)
-  apply(next-method,
+  apply(make,
         case
-          member?(':', string) => <ipv6-address>;
-          member?('/', string) | member?('\\', string)   => <unix-address>;
-          every?(rcurry(member?, "0123456789."), string) => <ipv4-address>;
-          otherwise => <host-address>;
+          member?(':', string) =>
+            <ipv6-address>;
+          member?('/', string) | member?('\\', string) =>
+            <unix-address>;
+          every?(rcurry(member?, "0123456789."), string) =>
+            <ipv4-address>;
+          otherwise =>
+            <host-address>;
         end,
         initargs)
 end method;
 
 define method make
-    (class == <ip-address>, #rest initargs, #key) => (addr :: <ip-address>)
-  apply(make, <socket-address>, initargs)
+    (class == <ip-address>, #rest initargs, #key string :: <string>)
+ => (addr :: <ip-address>)
+  apply(make,
+        case
+          member?(':', string) =>
+            <ipv6-address>;
+          every?(rcurry(member?, "0123456789."), string) =>
+            <ipv4-address>;
+          ~member?('/', string) & ~member?('\\', string) =>
+            <host-address>;
+          otherwise =>
+            error(make(<invalid-ip-address>,
+                       format-string: "%= is not a valid IPv4 or IPv6 address",
+                       format-arguments: list(string)));
+        end,
+        initargs)
+end method;
+
+define method as
+    (class :: subclass(<socket-address>), string :: <string>)
+ => (addr :: <socket-address>)
+  make(class, string: string)
+end method;
+
+define method as
+    (class == <unix-address>, file :: <file-locator>) => (addr :: <unix-address>)
+  make(class, string: as(<string>, file))
 end method;
 
 // --------------------------------------------------------------------------------
@@ -83,6 +112,11 @@ define method print-object
       print(zone, stream, escape?: #f);
     end;
   end;
+end method;
+
+define method host-port-string
+    (sock :: <socket>, port :: <port>) => (string :: <string>)
+  host-port-string(sock.socket-address, port)
 end method;
 
 define method host-port-string

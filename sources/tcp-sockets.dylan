@@ -8,9 +8,11 @@ define abstract class <tcp-server-socket> (<server-socket>)
 end class;
 
 define method make
-    (class == <tcp-server-socket>, #rest initargs, #key) => (sock :: <tcp-server-socket>)
+    (class == <tcp-server-socket>, #rest initargs, #key address)
+ => (sock :: <tcp-server-socket>)
   apply(make,
         platform-socket-class(class),
+        address: as(<socket-address>, address), // convert strings
         initargs)
 end method;
 
@@ -40,9 +42,11 @@ define abstract class <tcp-client-socket> (<client-socket>)
 end class;
 
 define method make
-    (class == <tcp-client-socket>, #rest initargs, #key) => (sock :: <tcp-client-socket>)
+    (class == <tcp-client-socket>, #rest initargs, #key address)
+ => (sock :: <tcp-client-socket>)
   apply(make,
         platform-socket-class(class),
+        address: as(<socket-address>, address), // convert strings
         initargs)
 end method;
 

@@ -183,6 +183,7 @@ define module sockets-impl
   use c-ffi;
   use common-dylan;
   use format-out;               // temp
+  use locators;
   use operating-system;
   use print;
   use streams;
