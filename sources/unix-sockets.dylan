@@ -91,7 +91,7 @@ define class <unix-tcp-server-socket> (<tcp-server-socket>) end;
 
 define method make
     (class == <unix-tcp-server-socket>, #rest initargs,
-     #key descriptor, address :: <ip-address>, port :: <port>,
+     #key descriptor, address :: <ip-address>, port :: <port> = 0,
           backlog :: <uint> = $somaxconn)
  => (sock :: <unix-tcp-server-socket>)
   let sd = descriptor
@@ -106,7 +106,7 @@ define class <unix-tcp-client-socket> (<tcp-client-socket>) end;
 define method make
     (class == <unix-tcp-client-socket>, #rest initargs,
      #key descriptor, address :: <ip-address>, port)
- => (sock :: <unix-tcp-server-socket>)
+ => (sock :: <unix-tcp-client-socket>)
   let sd = descriptor
     | socket(address.address-family, $sock-stream, $af-unspec);
   if (~descriptor)
@@ -117,7 +117,34 @@ define method make
 end method;
 
 define class <unix-udp-server-socket> (<udp-server-socket>) end;
+
+define method make
+    (class == <unix-udp-server-socket>, #rest initargs,
+     #key descriptor, address :: <ip-address>, port :: <port> = 0,
+          backlog :: <uint> = $somaxconn)
+ => (sock :: <unix-udp-server-socket>)
+  let sd = descriptor
+    | socket(address.address-family, $sock-dgram, $af-unspec);
+  bind(sd, address, port);
+  apply(next-method, class, descriptor: sd, initargs)
+end method;
+
 define class <unix-udp-client-socket> (<udp-client-socket>) end;
+
+define method make
+    (class == <unix-udp-client-socket>, #rest initargs,
+     #key descriptor, address :: <ip-address>, port)
+ => (sock :: <unix-udp-client-socket>)
+  let sd = descriptor
+    | socket(address.address-family, $sock-dgram, $af-unspec);
+  // TODO: this is copied from <unix-tcp-client-socket> and we surely don't want to call
+  // connect here?  What do we want?  When do we want it?
+  if (~descriptor)
+    // This socket is being created by an end user, not by `accept`.
+    connect(sd, address, port: port);
+  end;
+  apply(next-method, class, descriptor: sd, initargs)
+end method;
 
 define generic address-family (addr :: <socket-address>) => (family :: <integer>);
 
@@ -267,6 +294,22 @@ define function posix-accept
     end
   end
 end function;
+
+define method %socket-port
+    (sock-fd :: <uint>) => (port :: <port>)
+  // We use an IPv6 structure so that it's big enough to hold all addresses, but since
+  // we're only after the port this probably isn't strictly necessary. Seemed safer.
+  with-stack-structure (sin6 :: <sockaddr-in6*>)
+    clear-memory!(sin6, size-of(<sockaddr-in6*>));
+    with-stack-structure (address-len :: <socklen-t*>)
+      pointer-value(address-len) := size-of(<sockaddr-in6*>);
+      with-unix-socket-error ("getsockname")
+        c-getsockname(sock-fd, sin6, address-len);
+      end;
+    end;
+    c-ntohs(sin6.sin6-port)
+  end
+end method;
 
 define method read-bytes
     (sock-fd :: <uint>, buffer :: <bytes>,

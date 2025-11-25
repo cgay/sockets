@@ -29,3 +29,23 @@ define test test-socket-option ()
     sock-fd & c-close(sock-fd);
   end;
 end test;
+
+define test test-port-zero ()
+  let tcp-sock = #f;
+  block ()
+    tcp-sock := make(<tcp-server-socket>, address: "::", port: 0);
+    assert-true(0 < tcp-sock.socket-port,
+                "'port: 0' automatically assigns a non-zero port (TCP)");
+  cleanup
+    tcp-sock & close(tcp-sock);
+  end;
+
+  let udp-sock = #f;
+  block ()
+    udp-sock := make(<udp-server-socket>, address: "0.0.0.0", port: 0);
+    assert-true(0 < udp-sock.socket-port,
+                "'port: 0' automatically assigns a non-zero port (UDP)");
+  cleanup
+    udp-sock & close(udp-sock);
+  end;
+end test;

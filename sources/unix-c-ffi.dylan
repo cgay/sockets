@@ -277,6 +277,14 @@ define c-function c-setsockopt
   result status :: <c-int>;
 end c-function;
 
+define c-function c-getsockname
+  c-name: "getsockname";
+  parameter socket :: <c-int>;
+  parameter address :: <sockaddr*>;
+  parameter address-len :: <socklen-t*>;
+  result status :: <c-int>;
+end c-function;
+
 // --------------------------------------------------------------------------------
 // Error interfaces
 

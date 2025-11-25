@@ -129,6 +129,7 @@ define module sockets
     <udp-server-socket>,
 
     socket-address,
+    socket-port,
     socket-descriptor,
     socket-option, socket-option-setter,
 

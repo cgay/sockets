@@ -2,8 +2,9 @@ Module: sockets-impl
 Synopsis: Platform-independent sockets APIs
 
 
-define generic socket-address    (sock :: <socket>) => (address :: <socket-address>);
-define generic socket-descriptor (sock :: <socket>) => (desc :: <uint>);
+define generic socket-address    (sock :: <socket>)    => (address :: <socket-address>);
+define generic socket-descriptor (sock :: <socket>)    => (desc :: <uint>);
+define generic socket-port (sock :: <ip-socket-mixin>) => (port :: <port>);
 
 // Given a socket class return the platform-specific implementation class.
 define generic platform-socket-class
@@ -22,6 +23,16 @@ define open abstract class <socket> (<closable-object>)
   constant slot socket-address :: <socket-address>,
     required-init-keyword: address:;
 end class;
+
+define abstract class <ip-socket-mixin> (<object>)
+  slot socket-port :: <port>, required-init-keyword: port:;
+end class;
+
+// Ask the OS what port the socket is using.
+define method %socket-port
+    (sock :: <socket>) => (port :: false-or(<port>))
+  %socket-port(sock.socket-descriptor) // platform specific
+end method;
 
 define constant <socket-designator>
   = type-union(<socket>, <uint>);
