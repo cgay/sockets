@@ -11,6 +11,8 @@ define generic resolve-host (host-id :: <object>) => (host  :: <host-address>);
 
 define abstract class <socket-address> (<object>) end;
 
+define constant <socket-address?> = false-or(<socket-address>);
+
 define abstract class <ip-address> (<socket-address>)
   // The presentation address.
   constant slot address-string :: <string>, required-init-keyword: string:;
@@ -22,8 +24,8 @@ define class <ipv6-address> (<ip-address>)
   constant slot address-zone :: false-or(<string>) = #f, init-keyword: zone:;
 end class;
 
-// Holds all known addresses for a host and when establishing connections those addresses
-// are tried in turn until one works.
+// Holds all known addresses for a host and (TODO) when establishing connections those
+// addresses are tried in turn until one works.
 define class <host-address> (<ip-address>)
   constant slot host-addresses :: <sequence>, required-init-keyword: addresses:;
 end class;

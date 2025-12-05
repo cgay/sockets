@@ -98,7 +98,7 @@ define method make
     | socket(address.address-family, $sock-stream, $af-unspec);
   bind(sd, address, port);
   listen(sd, backlog: backlog);
-  apply(next-method, class, descriptor: sd, initargs)
+  apply(next-method, class, descriptor: sd, port: port, initargs)
 end method;
 
 define class <unix-tcp-client-socket> (<tcp-client-socket>) end;
@@ -126,7 +126,7 @@ define method make
   let sd = descriptor
     | socket(address.address-family, $sock-dgram, $af-unspec);
   bind(sd, address, port);
-  apply(next-method, class, descriptor: sd, initargs)
+  apply(next-method, class, descriptor: sd, port: port, initargs)
 end method;
 
 define class <unix-udp-client-socket> (<udp-client-socket>) end;
@@ -299,6 +299,7 @@ define method %socket-port
     (sock-fd :: <uint>) => (port :: <port>)
   // We use an IPv6 structure so that it's big enough to hold all addresses, but since
   // we're only after the port this probably isn't strictly necessary. Seemed safer.
+  // Should we be using sockaddr_storage instead?
   with-stack-structure (sin6 :: <sockaddr-in6*>)
     clear-memory!(sin6, size-of(<sockaddr-in6*>));
     with-stack-structure (address-len :: <socklen-t*>)
@@ -311,47 +312,126 @@ define method %socket-port
   end
 end method;
 
+// This takes care to read exactly once if _end is #f or until _end - start bytes have
+// been read.
 define method read-bytes
-    (sock-fd :: <uint>, buffer :: <bytes>,
-     #key start: bpos :: <uint> = 0, end: epos :: <uint> = buffer.size,
-          fill-buffer? :: <boolean>)
- => (nbytes :: <uint>)
+    (sock-fd :: <uint>, buffer :: <bytes>, #key start :: <uint> = 0, end: _end :: <uint?>)
+ => (nbytes :: <uint>, peer-address == #f, peer-port == #f)
   let flags = 0;                // TODO
-  let total = epos - bpos;
-  let nbytes = 0;
-  iterate loop ()
-    if (nbytes < total)
+  let buflen = buffer.size;
+  let want = _end & (_end - start);
+  iterate loop (bpos = start, got = 0)
+    if (got > 0 & (~want | got >= want))
+      values(got, #f, #f)
+    else
       let n = with-unix-socket-error ("recv")
                 let address = byte-storage-offset-address(buffer, bpos);
-                c-recv(sock-fd, address, total - nbytes, flags)
+                c-recv(sock-fd, address, (want | buflen) - got, flags)
               end;
-      if (n > 0)                // 0 means socket closed
-        inc!(nbytes, n);
-        inc!(bpos, n);
-        if (fill-buffer?)
-          loop()
-        end
+      if (n == 0)
+        values(got, #f, #f)  // socket closed
+      else
+        loop(bpos + n, got + n)
       end
     end
-  end;
-  nbytes
+  end
+end method;
+
+// UDP server sockets call POSIX readfrom.
+// TODO: Provide a way to read from a datagram socket without allocating a <socket-address>.
+//       Just add a want-address? keyword?
+define method read-bytes
+    (sock :: <udp-server-socket>, buffer :: <bytes>,
+     #key start :: <uint> = 0, end: epos :: <uint> = buffer.size)
+ => (nbytes :: <uint>, peer-addr :: <socket-address>, peer-port :: <port>)
+  let flags = 0;                // TODO
+  with-stack-structure (storage :: <sockaddr-storage*>)
+    clear-memory!(storage, size-of(<sockaddr-storage>));
+    let (storage-class, pointer-type, addr-getter, port-getter)
+      = select (sock.socket-address by instance?)
+          <ipv4-address> =>
+            values(<sockaddr-in>, <sockaddr-in*>, sin-addr*, sin-port);
+          <ipv6-address> =>
+            values(<sockaddr-in6>, <sockaddr-in6*>, sin6-addr*, sin6-port);
+          // TODO: <unix-address>
+        end;
+    let sockaddr = pointer-cast(pointer-type, storage);
+    with-stack-structure (sockaddr-len :: <socklen-t*>)
+      pointer-value(sockaddr-len) := size-of(storage-class);
+      let nbytes
+        = with-unix-socket-error ("recvfrom")
+            let address = byte-storage-offset-address(buffer, start);
+            c-recvfrom(sock.socket-descriptor, address, epos - start, flags,
+                       sockaddr, sockaddr-len)
+          end;
+      let address
+        = inet-ntop(sock.socket-address.address-family,
+                    addr-getter(sockaddr));
+      values(nbytes,
+             make(<socket-address>, string: address),
+             c-ntohs(port-getter(sockaddr)))
+    end
+  end
 end method;
 
 define method write-bytes
     (sock-fd :: <uint>, bytes :: <bytes>,
-     #key start: bpos :: <uint> = 0, end: epos :: <uint> = bytes.size)
+     #key start :: <uint> = 0, end: epos :: <uint> = bytes.size,
+          address :: <socket-address?>, port :: <port?>)
  => ()
   let flags = 0;                // TODO
-  let total-bytes = epos - bpos;
-  let sent-bytes = 0;
-  while (sent-bytes < total-bytes)
-    let address = byte-storage-offset-address(bytes, bpos);
-    let n = with-unix-socket-error ("send")
-              c-send(sock-fd, address, epos - bpos, flags)
-            end;
-    //format-out("write-bytes: sent %d of %d bytes\n", n, total-bytes); force-out();
-    inc!(sent-bytes, n);
-    inc!(bpos, n);
+  iterate loop (sent :: <integer> = 0, remaining = epos - start)
+    if (remaining > 0)
+      let offset-address = byte-storage-offset-address(bytes, start + sent);
+      // TODO: if this errs we might want to put the total number of bytes sent into the
+      //       error.
+      let n = if (address & port)
+                // TODO: with-sockaddr (address, port)
+                with-stack-structure (storage :: <sockaddr-storage*>)
+                  clear-memory!(storage, size-of(<sockaddr-storage*>));
+                  select (address by instance?)
+                    <ipv4-address> =>
+                      let address :: <ipv4-address> = address;
+                      let sockaddr = pointer-cast(<sockaddr-in*>, storage);
+                      sockaddr.sin-len    := size-of(<sockaddr-in>);
+                      sockaddr.sin-family := $af-inet;
+                      sockaddr.sin-port   := c-htons(port);
+                      format-out(" IPv4 address: %=\n", address); force-out();
+                      inet-pton(address, pointer-cast(<c-char*>, sockaddr.sin-addr*));
+                      with-unix-socket-error ("sendto")
+                        c-sendto(sock-fd, offset-address, remaining, flags,
+                                 sockaddr, sockaddr.sin-len)
+                      end;
+                    <ipv6-address> =>
+                      let address :: <ipv6-address> = address;
+                      let sockaddr = pointer-cast(<sockaddr-in6*>, storage);
+                      sockaddr.sin6-len    := size-of(<sockaddr-in6>);
+                      sockaddr.sin6-family := $af-inet6;
+                      sockaddr.sin6-port   := c-htons(port);
+                      format-out(" IPv6 address: %=\n", address); force-out();
+                      inet-pton(address, pointer-cast(<c-char*>, sockaddr.sin6-addr*));
+                      with-unix-socket-error ("sendto")
+                        c-sendto(sock-fd, offset-address, remaining, flags,
+                                 sockaddr, sockaddr.sin6-len)
+                      end;
+                    <unix-address> =>
+                      let sockaddr = pointer-cast(<sockaddr-un*>, storage);
+                      sockaddr.sun-len := size-of(<sockaddr-un>);
+                      sockaddr.sun-family := $af-unix;
+                      copy-bytes!(sockaddr.sun-path, address.address-path, address.address-path.size);
+                      with-unix-socket-error ("sendto")
+                        c-sendto(sock-fd, offset-address, remaining, flags,
+                                 sockaddr, sockaddr.sun-len)
+                      end;
+                  end;
+                end
+              else
+                with-unix-socket-error ("send")
+                  c-send(sock-fd, offset-address, remaining, flags)
+                end
+              end;
+      loop(sent + n, remaining - n);
+    end;
   end;
 end method;
 

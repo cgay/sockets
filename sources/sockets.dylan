@@ -54,32 +54,41 @@ define generic accept
     (sock :: <server-socket>, #key)
  => (sock :: <client-socket>, peer-addr :: <socket-address>, peer-port :: <port>);
 
-// Part of the "mid-level API", write bytes directly to the socket without using streams.
+// Write the `bytes` between `start` and `end` directly to the socket without using
+// streams.  If `address` and `port` are provided (e.g. for UDP) then the `sendto` system
+// call is used instead of `send`.  Signals <socket-error> if the write fails.
 define generic write-bytes
-    (sock :: <socket-designator>, bytes :: <bytes>, #key start, end: _end)
+    (sock :: <socket-designator>, bytes :: <bytes>, #key start, end: epos, address, port)
  => ();
 
 define method write-bytes
     (sock :: <socket>, bytes :: <bytes>,
-     #key start :: <uint> = 0, end: epos :: <uint> = bytes.size)
+     #key start :: <uint> = 0, end: epos :: <uint> = bytes.size, address, port)
  => ()
-  write-bytes(sock.socket-descriptor, bytes, start: start, end: epos)
+  write-bytes(sock.socket-descriptor, bytes,
+              start: start, end: epos, address: address, port: port)
 end method;
 
-// Read bytes into `buffer`.  If `start` and/or `end` are provided they limit the part of
-// the buffer that is used. If `fill-buffer?` is true, data is read into `buffer` until
-// it is full or the connection is closed.
+// Read data into `buffer` starting at index `start`.  Behavior differs for UDP and TCP
+// sockets.
+//   TCP: If `end` is provided, data is read into `buffer` until `end - start`
+//        bytes have been read or the connection is closed. If `end` is not
+//        provided the method returns as soon as the first chunk of data becomes
+//        available from the OS. The returned address and port are both #f.
+//   UDP: Because there is no connection only one system call to read data is
+//        performed.  If `end` is provided it simply limits the maximum amount of
+//        data that can be read into buffer.  The returned address and port are
+//        non #f.
+// Signals <socket-error> if any read fails.
 define generic read-bytes
-    (sock :: <socket-designator>, buffer :: <bytes>, #key start, end: _end, fill-buffer?)
- => (nbytes :: <uint>);
+    (sock :: <socket-designator>, buffer :: <bytes>, #key start, end: epos)
+ => (nbytes :: <uint>, peer-address :: <socket-address?>, peer-port :: <port?>);
 
 define method read-bytes
     (sock :: <socket>, buffer :: <bytes>,
-     #key start: bpos :: <uint> = 0, end: epos :: <uint> = buffer.size,
-          fill-buffer? :: <boolean>)
- => (nbytes :: <uint>)
-  read-bytes(sock.socket-descriptor, buffer,
-             start: bpos, end: epos, fill-buffer?: fill-buffer?)
+     #key start :: <uint> = 0, end: epos :: <uint?>)
+ => (nbytes :: <uint>, peer-address :: <socket-address?>, peer-port :: <port?>)
+  read-bytes(sock.socket-descriptor, buffer, start: start, end: epos)
 end method;
 
 define generic socket-option

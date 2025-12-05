@@ -4,6 +4,17 @@ Module: sockets-impl
 // --------------------------------------------------------------------------------
 // UDP server sockets
 
+// Notes:
+// * UDP server sockets use `recvfrom` when reading from the peer so they can access the
+//   peer address and port.
+// * UDP server sockets share the socket descriptor with the peer, so we don't close the
+//   server side.
+
+// TODO: I think one can do SOCK_DGRAM over AF_UNIX sockets so maybe this shouldn't
+// subclass <ip-socket-mixin>.  Maybe it even *makes sense* to do datagrams over unix
+// sockets since presumably there is no need to worry about data loss and they have lower
+// overhead than streams?
+
 define class <udp-server-socket> (<ip-socket-mixin>, <server-socket>) end;
 
 define method make
@@ -34,3 +45,12 @@ end method;
 // UDP client sockets
 
 define class <udp-client-socket> (<ip-socket-mixin>, <client-socket>) end;
+
+define method make
+    (class == <udp-client-socket>, #rest initargs, #key address)
+ => (sock :: <udp-client-socket>)
+  apply(make,
+        platform-socket-class(class),
+        address: as(<socket-address>, address), // convert strings
+        initargs)
+end method;

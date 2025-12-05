@@ -176,6 +176,14 @@ define function sun-path-setter
 end function;
 
 /*
+struct sockaddr_storage {
+	__uint8_t       ss_len;         /* address length */
+	sa_family_t     ss_family;      /* [XSI] address family */
+	char                    __ss_pad1[_SS_PAD1SIZE];
+	__int64_t       __ss_align;     /* force structure storage alignment */
+	char                    __ss_pad2[_SS_PAD2SIZE];
+};
+*/
 define c-struct <sockaddr-storage>
         slot ss-len    :: <c-unsigned-char>; // __uint8_t
         slot ss-family :: <c-unsigned-char>; // sa_family_t
@@ -184,7 +192,6 @@ define c-struct <sockaddr-storage>
 end c-struct;
 
 ignore(ss-len, ss-family, ss-pad1, ss-len-setter, ss-family-setter, ss-pad1-setter);
-*/
 
 define constant <in-port-t> = <c-unsigned-short>;
 
@@ -219,7 +226,7 @@ define c-function c-bind
   c-name: "bind";
   parameter sock-fd     :: <c-int>;
   parameter address     :: <sockaddr*>;
-  parameter address_len :: <socklen-t>;
+  parameter address-len :: <socklen-t>;
   result status :: <c-int>;     // 0 = success, -1 = error
 end c-function;
 
@@ -227,7 +234,7 @@ define c-function c-accept
   c-name: "accept";
   parameter sock-fd     :: <c-int>;
   parameter address     :: <sockaddr*>;
-  parameter address_len :: <socklen-t*>;
+  parameter address-len :: <socklen-t*>;
   result peer-fd :: <c-int>;    // -1 = error
 end c-function;
 
@@ -249,11 +256,33 @@ define c-function c-send
   result nbytes :: <c-ssize-t>; // -1 = error
 end c-function;
 
+define c-function c-recvfrom
+  c-name: "recvfrom";
+  parameter sock-fd    :: <c-int>;
+  parameter buffer     :: <c-bytes>;
+  parameter length     :: <c-size-t>;
+  parameter flags      :: <c-int>;
+  parameter source     :: <sockaddr*>;
+  parameter source-len :: <socklen-t*>;
+  result nbytes :: <c-ssize-t>;
+end c-function;
+
+define c-function c-sendto
+  c-name: "sendto";
+  parameter sock-fd  :: <c-int>;
+  parameter message  :: <c-bytes>;
+  parameter length   :: <c-size-t>;
+  parameter flags    :: <c-int>;
+  parameter dest     :: <sockaddr*>;
+  parameter dest-len :: <socklen-t>;
+  result nbytes :: <c-ssize-t>; // -1 = error
+end c-function;
+
 define c-function c-connect
   c-name: "connect";
   parameter sock-fd :: <c-int>;
   parameter sockaddr :: <sockaddr*>;
-  parameter address_len :: <socklen-t>;
+  parameter address-len :: <socklen-t>;
   result status :: <c-int>;
 end c-function;
 
