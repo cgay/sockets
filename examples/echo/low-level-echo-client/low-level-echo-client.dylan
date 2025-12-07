@@ -29,7 +29,7 @@ define function main ()
                  0);
   let addr = make(<socket-address>, string: address);
   let sock-fd = socket(addr.address-family, $sock-stream, $af-unspec);
-  connect(sock-fd, addr, port: port);
+  connect(sock-fd, addr, port);
   format-out("Connected to %s\n", host-port-string(addr, port));
   format-out("""Enter "." on a line by itself to exit.\n""");
   force-out();

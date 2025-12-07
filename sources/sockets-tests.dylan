@@ -30,19 +30,21 @@ define test test-socket-option ()
   end;
 end test;
 
-define test test-port-zero ()
+define test test-port-zero-tcp ()
   let tcp-sock = #f;
   block ()
-    tcp-sock := make(<tcp-server-socket>, address: "::", port: 0);
+    tcp-sock := make(<tcp-server-socket>, address: "0.0.0.0", port: 0);
     assert-true(0 < tcp-sock.socket-port,
                 "'port: 0' automatically assigns a non-zero port (TCP)");
   cleanup
     tcp-sock & close(tcp-sock);
   end;
+end test;
 
+define test test-port-zero-udp ()
   let udp-sock = #f;
   block ()
-    udp-sock := make(<udp-server-socket>, address: "0.0.0.0", port: 0);
+    udp-sock := make(<udp-server-socket>, address: "::", port: 0);
     assert-true(0 < udp-sock.socket-port,
                 "'port: 0' automatically assigns a non-zero port (UDP)");
   cleanup

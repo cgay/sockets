@@ -76,7 +76,9 @@ define module posix-sockets
     c-clear-errno,
     c-h-errno,
     c-clear-h-errno,
-    c-strerror-r;
+    c-strerror-r,
+
+    with-sockaddr;
 
 /* Unimplemented POSIX calls:
     accept4()
@@ -90,11 +92,9 @@ define module posix-sockets
     ppoll()
     pselect()
     read()
-    recvfrom()
     recvmsg()
     select()
     sendmsg()
-    sendto()
     shutdown()
     sockatmark()
     socketpair()

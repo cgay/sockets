@@ -141,7 +141,7 @@ define c-struct <sockaddr-un>
   pointer-type-name: <sockaddr-un*>;
 end c-struct;
 
-ignore(<sockaddr-un>, sun-len, sun-family, sun-path, sun-len-setter);
+ignore(<sockaddr-un>, sun-len, sun-family, sun-family-setter, sun-path, sun-len-setter);
 
 // TODO: use copy-bytes!, which I noticed after writing this.
 define function sun-path (sun :: <sockaddr-un*>) => (path :: <string>)
@@ -205,7 +205,7 @@ define c-struct <sockaddr-in>
   pointer-type-name: <sockaddr-in*>;
 end c-struct;
 
-ignore(sin-family, sin-addr, sin-len, sin-zero, sin-addr-setter, sin-len-setter, sin-zero-setter);
+ignore(sin-family, sin-family-setter, sin-addr, sin-len, sin-zero, sin-addr-setter, sin-len-setter, sin-zero-setter);
 
 // The C IPv6 address structure.
 define c-struct <sockaddr-in6>

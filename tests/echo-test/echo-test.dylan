@@ -73,7 +73,7 @@ define function test-low-level-echo-client ()
     for (i from 1 to *iterations*)
       //format-out("c"); force-out();
       write-bytes(client-socket, send-buffer);
-      inc!(xfer-bytes, read-bytes(client-socket, recv-buffer, fill-buffer?: #t));
+      inc!(xfer-bytes, read-bytes(client-socket, recv-buffer, end: recv-buffer.size));
     end;
   results
     format-out("\nEchoed %d bytes in %d.%06d seconds, allocating %d bytes\n",
