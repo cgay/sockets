@@ -1,11 +1,15 @@
 Module: sockets-impl
 
 
-define generic address-string   (addr :: <socket-address>) => (string :: <string>);
-define generic address-zone     (addr :: <ipv6-address>)   => (zone   :: false-or(<string>));
-define generic address-path     (addr :: <unix-address>)   => (path   :: <string>);
-define generic host-name        (host :: <host-address>)   => (name   :: <string>);
-define generic host-addresses   (host :: <host-address>)   => (addrs  :: <sequence>);
+define generic address-string    (addr :: <socket-address>) => (string :: <string>);
+define generic address-zone      (addr :: <ipv6-address>)   => (zone   :: false-or(<string>));
+define generic address-path      (addr :: <unix-address>)   => (path   :: <string>);
+define generic host-name         (host :: <host-address>)   => (name   :: <string>);
+define generic host-addresses    (host :: <host-address>)   => (addrs  :: <sequence>);
+define generic wildcard-address? (addr :: <socket-address>) => (wildcard? :: <boolean>);
+
+define generic address-equal?
+    (a1 :: <socket-address>, a2 :: <socket-address>) => (equal? :: <boolean>);
 
 define generic resolve-host (host-id :: <object>) => (host  :: <host-address>);
 
@@ -146,14 +150,14 @@ end method;
 // --------------------------------------------------------------------------------
 // Address utilities
 
+// TODO: These utilities assume canonical string representation of IPv6 addresses.
+//       Should export an address-bytes(addr, #key order) function and use it here.
+
 // I'm not a big believer in writing new methods on `=` because it can be difficult to
 // track down callers and make the calling code less clear.
 
-define generic address-equal?
-    (a1 :: <socket-address>, a2 :: <socket-address>) => (equal? :: <boolean>);
-
 define method address-equal?
-    (a1 :: <socket-address>, a2 :: <socket-address>) => (equal? :: <boolean>)
+    (a1 :: <socket-address>, a2 :: <socket-address>) => (equal? == #f)
   #f
 end method;
 
@@ -193,4 +197,12 @@ define method address-equal?
                    string-equal-ic?,
                    \=);
   equal?(a1.address-path, a2.address-path)
+end method;
+
+define method wildcard-address? (addr :: <socket-address>) => (wild? == #f)
+  #f
+end method;
+
+define method wildcard-address? (addr :: <ip-address>) => (wild? :: <boolean>)
+  member?(addr.address-string, #["::", "0.0.0.0"], test: \=)
 end method;

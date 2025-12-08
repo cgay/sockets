@@ -15,16 +15,6 @@ define method make
         initargs)
 end method;
 
-// When port is 0 bind() allocates a free port for us but we need to store it back into
-// sock so it can be accessed by the creator of the socket.  For this method to work it's
-// important that bind() is called in the `make` method of the implementation class.
-define method initialize (sock :: <tcp-server-socket>, #key) => ()
-  next-method();
-  if (sock.socket-port == 0)
-    sock.socket-port := %socket-port(sock);
-  end;
-end method;
-
 define method client-socket-class
     (sock :: <tcp-server-socket>) => (class == <tcp-client-socket>)
   <tcp-client-socket>

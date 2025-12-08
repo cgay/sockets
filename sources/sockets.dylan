@@ -28,10 +28,13 @@ define abstract class <ip-socket-mixin> (<object>)
   slot socket-port :: <port>, required-init-keyword: port:;
 end class;
 
-// Ask the OS what port the socket is using.
-define method %socket-port
-    (sock :: <socket>) => (port :: false-or(<port>))
-  %socket-port(sock.socket-descriptor) // platform specific
+define method initialize
+    (sock :: <ip-socket-mixin>, #key address :: <socket-address>, port :: <port>) => ()
+  next-method();
+  if (port == 0)
+    let (_, port) = host-and-port(sock);
+    sock.socket-port := port;
+  end;
 end method;
 
 define constant <socket-designator>

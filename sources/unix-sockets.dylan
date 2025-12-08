@@ -225,8 +225,8 @@ define function inet-pton (src :: <ip-address>, dst :: <c-char*>) => ()
     1 => #f;                    // success, oddly enough
     0 =>
       error(make(<invalid-ip-address>,
-                 format-string: "inet_pton could not parse %s as an IPv4 or IPv6 address",
-                 format-arguments: list(src)));
+                 format-string: "inet_pton could not parse %= as an IPv4 or IPv6 address",
+                 format-arguments: list(src.address-string)));
     otherwise =>
       unix-socket-error(<invalid-ip-address>, "inet_pton");
   end;
@@ -279,9 +279,13 @@ define function posix-accept
   end
 end function;
 
-// TODO: this should return values(<socket-address?>, <port?>)
-define method %socket-port
-    (sock-fd :: <uint>) => (port :: <port>)
+define method host-and-port
+    (sock :: <socket>) => (addr :: <socket-address>, port :: <port?>)
+  host-and-port(sock.socket-descriptor)
+end method;
+
+define method host-and-port
+    (sock-fd :: <uint>) => (addr :: <socket-address>, port :: <port?>)
   with-stack-structure (storage :: <sockaddr-storage*>)
     clear-memory!(storage, size-of(<sockaddr-storage>));
     with-stack-structure (address-len :: <socklen-t*>)
@@ -292,11 +296,19 @@ define method %socket-port
     end;
     select (storage.ss-family)
       $af-inet =>
-        c-ntohs(sin-port(pointer-cast(<sockaddr-in*>, storage)));
+        let sin = pointer-cast(<sockaddr-in*>, storage);
+        let char* = pointer-cast(<c-char*>, sin.sin-addr*);
+        values(make(<socket-address>, string: inet-ntop($af-inet, char*)),
+               c-ntohs(sin-port(pointer-cast(<sockaddr-in*>, storage))));
       $af-inet6 =>
-        c-ntohs(sin6-port(pointer-cast(<sockaddr-in6*>, storage)));
+        let sin6 = pointer-cast(<sockaddr-in6*>, storage);
+        let char* = sin6.sin6-addr*;
+        values(make(<socket-address>, string: inet-ntop($af-inet6, char*)),
+               c-ntohs(sin6-port(pointer-cast(<sockaddr-in6*>, storage))));
       $af-unix =>
-        0;           // Probably shouldn't be asking for the port for unix domain socket.
+        values(make(<socket-address>,
+                    string: sun-path(pointer-cast(<sockaddr-un*>, storage))),
+               0); // You probably shouldn't be asking for the port for unix domain socket.
     end
   end
 end method;

@@ -22,6 +22,7 @@ define module socket-shared
       address-string,
       address-family,
       address-equal?,
+      wildcard-address?,
       <unix-address>,
         address-path,
       <ip-address>,
@@ -32,6 +33,7 @@ define module socket-shared
           host-name,
           host-addresses,
 
+    host-and-port,
     host-port-string,
     resolve-host,
 

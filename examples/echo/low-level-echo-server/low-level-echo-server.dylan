@@ -25,9 +25,12 @@ define function main ()
   let server-fd = socket(addr.address-family, $sock-stream, $af-unspec);
   bind(server-fd, addr, port);
   listen(server-fd, backlog: 10);
-  format-out("Waiting for connections on %s\n", host-port-string(addr, port));
+  let (actual-addr, actual-port) = host-and-port(server-fd);
+  format-out("Waiting for connections on %s\n",
+             host-port-string(actual-addr, actual-port));
   force-out();
-  let (peer-fd, peer-addr, peer-port) = posix-accept(server-fd);
+  let (peer-fd, peer-addr, peer-port)
+    = posix-accept(server-fd);
   let hostport = host-port-string(peer-addr, peer-port);
   format-out("Connection accepted from %s.\n", hostport);
   force-out();
