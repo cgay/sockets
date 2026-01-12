@@ -19,16 +19,18 @@ define function main ()
     sock := make(<udp-server-socket>, address: args[0]);
     format-out("Listening on %s.\n", host-port-string(sock, sock.socket-port));
     force-out();
-    let buffer = make(<byte-string>, size: 1000);
     while (#t)
       let (nbytes, peer-addr, peer-port)
-        = read-bytes(sock, buffer);
+        = receive-bytes(sock);
+      let buf = sock.socket-input-buffer;
+      let data = copy-seq(buf.buffer-data,
+                          start: buf.buffer-bpos, end: buf.buffer-epos);
       format-out("Received %d bytes from %s: %=\n",
                  nbytes,
                  host-port-string(peer-addr, peer-port),
-                 copy-seq(buffer, end: nbytes));
+                 data)
       force-out();
-      write-bytes(sock, buffer, end: nbytes, address: peer-addr, port: peer-port);
+      send-bytes(sock, data, address: peer-addr, port: peer-port);
     end;
   cleanup
     sock & close(sock);

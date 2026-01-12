@@ -37,11 +37,22 @@ define module socket-shared
     host-port-string,
     resolve-host,
 
-    // Non-streaming read/write
+    // Buffers
     <bytes>,
-    read-bytes,
-    write-bytes;
-end module;
+    <socket-buffer>,            // abstract superclass
+    <byte-buffer>,
+    <byte-char-buffer>,
+    buffer-data, buffer-data-setter,
+    buffer-bpos, buffer-bpos-setter,
+    buffer-epos, buffer-epos-setter,
+
+    // Non-streaming read/write uses receive/send teriminology because read/write is
+    // taken by the streams APIs.
+    // not yet: peek-byte, receive-byte
+    receive-line,
+    receive-bytes,
+    send-bytes;
+end module socket-shared;
 
 // Low-level POSIX socket interface. This provides a slightly higher-level API than
 // direct C-FFI calls:
@@ -134,6 +145,7 @@ define module sockets
     socket-port,
     socket-descriptor,
     socket-option, socket-option-setter,
+    socket-input-buffer,
 
     accept,
 
@@ -183,13 +195,13 @@ define module sockets-impl
     rename: { accept => %accept };
   use sockets;
 
+  use byte-vector;
   use c-ffi;
   use common-dylan;
   use format-out;               // temp
   use locators;
   use operating-system;
   use print;
-  use streams;
   use strings;
   use uncommon-utils;
 
@@ -197,4 +209,4 @@ define module sockets-impl
   export
     <sockaddr-in>,
     <sockaddr-in6>;
-end module;
+end module sockets-impl;

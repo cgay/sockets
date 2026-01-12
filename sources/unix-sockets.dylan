@@ -126,29 +126,30 @@ define class <unix-tcp-server-socket> (<tcp-server-socket>) end;
 
 define method make
     (class == <unix-tcp-server-socket>, #rest initargs,
-     #key descriptor, address :: <ip-address>, port :: <port> = 0,
-          backlog :: <uint> = $somaxconn)
+     #key descriptor, address, port :: <port> = 0, backlog :: <uint> = $somaxconn)
  => (sock :: <unix-tcp-server-socket>)
+  let address = as(<ip-address>, address); // convert strings
   let sd = descriptor
     | socket(address.address-family, $sock-stream, $af-unspec);
   bind(sd, address, port);
   listen(sd, backlog: backlog);
-  apply(next-method, class, descriptor: sd, port: port, initargs)
+  apply(next-method, class, descriptor: sd, address: address, port: port, initargs)
 end method;
 
 define class <unix-tcp-client-socket> (<tcp-client-socket>) end;
 
 define method make
     (class == <unix-tcp-client-socket>, #rest initargs,
-     #key descriptor, address :: <ip-address>, port)
+     #key descriptor, address, port)
  => (sock :: <unix-tcp-client-socket>)
+  let address = as(<ip-address>, address); // convert strings
   let sd = descriptor
     | socket(address.address-family, $sock-stream, $af-unspec);
   if (~descriptor)
     // This socket is being created by an end user, not by `accept`.
     connect(sd, address, port);
   end;
-  apply(next-method, class, descriptor: sd, initargs)
+  apply(next-method, class, descriptor: sd, address: address, initargs)
 end method;
 
 define class <unix-udp-server-socket> (<udp-server-socket>) end;
@@ -313,38 +314,44 @@ define method host-and-port
   end
 end method;
 
-// This takes care to read exactly once if _end is #f or until _end - start bytes have
-// been read.
-define method read-bytes
-    (sock-fd :: <uint>, buffer :: <bytes>, #key start :: <uint> = 0, end: _end :: <uint?>)
+// This method applies for TCP and UNIX sockets but has an override for UDP sockets to
+// handle `peer-address` and `peer-port`.
+define method receive-bytes
+    (sock :: <socket>, #key count :: <uint?>)
  => (nbytes :: <uint>, peer-address == #f, peer-port == #f)
+  let buf :: <socket-buffer> = sock.socket-input-buffer;
+  if (count | buf.buffer-full-at-end?)
+    buffer-ensure-space(buf, count: count);
+  end;
+  let sock-fd :: <uint> = sock.socket-descriptor;
   let flags = 0;                // TODO
-  let buflen = buffer.size;
-  let want = _end & (_end - start);
-  iterate loop (bpos = start, got = 0)
-    if (got > 0 & (~want | got >= want))
+  iterate loop (got = 0)
+    if (got > 0 & (~count | got >= count))
       values(got, #f, #f)
     else
       let n = with-unix-socket-error ("recv")
-                let address = byte-storage-offset-address(buffer, bpos);
-                c-recv(sock-fd, address, (want | buflen) - got, flags)
+                let (address, length) = byte-storage-address(buf);
+                // Take care here not to request more than a TOTAL of `count` bytes, if
+                // `count` was given, because (for example) if the MSG_WAITALL socket
+                // option has been set and we request more than the user requests we
+                // might block unexpectedly.
+                let len = iff(count, min(length, count - got), length);
+                c-recv(sock-fd, address, len, flags)
               end;
       if (n == 0)
         values(got, #f, #f)  // socket closed
       else
-        loop(bpos + n, got + n)
+        loop(got + n)
       end
     end
   end
 end method;
 
-// UDP server sockets call POSIX readfrom.
-// TODO: Provide a way to read from a datagram socket without allocating a <socket-address>.
-//       Just add a want-address? keyword?
-define method read-bytes
-    (sock :: <udp-server-socket>, buffer :: <bytes>,
-     #key start :: <uint> = 0, end: epos :: <uint> = buffer.size)
+// UDP server sockets call POSIX readfrom and return the peer address+port.
+define method receive-bytes
+    (sock :: <udp-server-socket>, #key count :: <uint?>)
  => (nbytes :: <uint>, peer-addr :: <socket-address>, peer-port :: <port>)
+  let buf :: <socket-buffer> = sock.socket-input-buffer;
   let flags = 0;                // TODO
   with-stack-structure (storage :: <sockaddr-storage*>)
     clear-memory!(storage, size-of(<sockaddr-storage>));
@@ -352,14 +359,16 @@ define method read-bytes
       = socket-address-info(sock);
     let sockaddr = pointer-cast(pointer-type, storage);
     with-stack-structure (sockaddr-len :: <socklen-t*>)
-      pointer-value(sockaddr-len) := size-of(referenced-type(pointer-type));
+      pointer-value(sockaddr-len)
+        := size-of(referenced-type(pointer-type));
       let nbytes
         = with-unix-socket-error ("recvfrom")
-            let address = byte-storage-offset-address(buffer, start);
-            c-recvfrom(sock.socket-descriptor, address, epos - start, flags,
+            let (address, length) = buffer-offset-address(buf);
+            c-recvfrom(sock.socket-descriptor, address, length, flags,
                        sockaddr, sockaddr-len)
           end;
-      let address = inet-ntop(family, pointer-cast(<c-char*>, addr-getter(sockaddr)));
+      let address
+        = inet-ntop(family, pointer-cast(<c-char*>, addr-getter(sockaddr)));
       values(nbytes,
              make(<socket-address>, string: address),
              c-ntohs(port-getter(sockaddr)))
@@ -367,7 +376,7 @@ define method read-bytes
   end
 end method;
 
-define method write-bytes
+define method send-bytes
     (sock-fd :: <uint>, bytes :: <bytes>,
      #key start :: <uint> = 0, end: epos :: <uint> = bytes.size,
           address :: <socket-address?>, port :: <port?>)
@@ -526,8 +535,8 @@ define method ensure-dylan-string (c-string :: <c-string>) => (s :: <string>)
 end method;
 
 
-// Implements the <closable-object> protocol.  `abort?` is handled by more specific
-// socket classes, i.e., <tcp-client-socket>.
+// Implements the <closable-object>:common-extensions:common-dylan protocol.  `abort?` is
+// handled by more specific socket classes, i.e., <tcp-client-socket>.
 define method close (sock :: <socket>, #key abort? :: <boolean>) => ()
   with-unix-socket-error ("close")
     c-close(sock.socket-descriptor)
@@ -552,7 +561,9 @@ define enum-class <socket-option> (<object>)
     required-init-keyword: name:;
   constant slot socket-option-level :: <protocol-level>,
     required-init-keyword: level:;
-  constant slot socket-option-value :: <uint>, // option "name" in POSIX terminology
+  // POSIX terminology for this is "name" even though it's an int, but we use "name" for
+  // the string above and "value" here.
+  constant slot socket-option-value :: <uint>,
     required-init-keyword: value:;
   constant slot socket-option-read-only? :: <boolean> = #f,
     init-keyword: read-only?:;

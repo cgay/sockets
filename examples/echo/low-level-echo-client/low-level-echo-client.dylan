@@ -1,13 +1,13 @@
 Module: low-level-echo-client
 
 // The purpose of this echo client implementation is to show how to use the low-level
-// sockets interfaces: socket, connect, write-bytes, and read-bytes.
+// sockets interfaces: socket, connect, send-bytes, and receive-bytes.
 
 // NOTE: This implementation of the echo client can deadlock if too much data is sent
 // because it attempts (in a single thread) to send ALL data and then once that data has
-// been sent it tries to read ALL data.  If system buffers aren't sufficient, write-bytes
+// been sent it tries to read ALL data.  If system buffers aren't sufficient, send-bytes
 // may hang waiting for buffers to free up, but they will never free up because we don't
-// call read-bytes until write-bytes finishes.  On macOS 15 it works for up to 1023
+// call receive-bytes until send-bytes finishes.  On macOS 15 it works for up to 1023
 // bytes.  See threaded-echo-client or polling-echo-client for implementations that don't
 // have that problem.
 
@@ -36,9 +36,9 @@ define function main ()
   iterate loop ()
     let input = read-line(*standard-input*, on-end-of-stream: #f);
     if (input & input ~= ".")
-      write-bytes(sock-fd, input);
+      send-bytes(sock-fd, input);
       let buffer = make(<byte-string>, size: input.size);
-      let nbytes = read-bytes(sock-fd, buffer, fill-buffer?: #t);
+      let nbytes = receive-bytes(sock-fd, buffer, fill-buffer?: #t);
       format-out("Received echo: %s\n", copy-sequence(buffer, end: nbytes));
       force-out();
       loop();

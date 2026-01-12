@@ -62,18 +62,20 @@ end function;
 
 define function test-low-level-echo-client ()
   let client-addr = make(<socket-address>, string: "127.0.0.1");
-  let client-socket = make(<tcp-client-socket>, address: client-addr, port: *port*);
+  let client-socket = make(<tcp-client-socket>,
+                           input-buffer: make(<byte-char-buffer>),
+                           address: client-addr,
+                           port: *port*);
   format-out("Connected to %s\n", host-port-string(client-addr, *port*));
   force-out();
   let send-buffer = make(<byte-string>, size: *buffer-size*, fill: '.');
-  let recv-buffer = make(<byte-string>, size: *buffer-size*, fill: ' ');
   let xfer-bytes = 0;
   // The profiling macro is a bit weird, requiring these exact names.
   profiling (cpu-time-seconds, cpu-time-microseconds, allocation)
     for (i from 1 to *iterations*)
       //format-out("c"); force-out();
-      write-bytes(client-socket, send-buffer);
-      inc!(xfer-bytes, read-bytes(client-socket, recv-buffer, end: recv-buffer.size));
+      send-bytes(client-socket, send-buffer);
+      inc!(xfer-bytes, receieve-bytes(client-socket));
     end;
   results
     format-out("\nEchoed %d bytes in %d.%06d seconds, allocating %d bytes\n",
@@ -94,12 +96,13 @@ define function start-echo-server
         let (peer, peer-addr, peer-port) = accept(sock);
         format-out("Connection from %s\n", host-port-string(peer-addr, peer-port));
         force-out();
-        let buffer = make(<byte-string>, size: 20000);
         iterate loop ()
           //format-out("s"); force-out();
-          let n = read-bytes(peer, buffer);
+          let n = receive-bytes(peer);
           if (n > 0)
-            write-bytes(peer, buffer, end: n);
+            let buf = peer.socket-input-buffer;
+            send-bytes(peer, buf.buffer-data,
+                       start: buf.buffer-bpos, end: buf.buffer-epos)
             loop();
           end;
         end iterate;

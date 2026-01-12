@@ -7,11 +7,10 @@ Module: sockets-impl
 define abstract class <tcp-server-socket> (<ip-socket-mixin>, <server-socket>) end;
 
 define method make
-    (class == <tcp-server-socket>, #rest initargs, #key address)
+    (class == <tcp-server-socket>, #rest initargs, #key)
  => (sock :: <tcp-server-socket>)
   apply(make,
         platform-socket-class(class),
-        address: as(<socket-address>, address), // convert strings
         initargs)
 end method;
 
@@ -37,15 +36,13 @@ end method;
 // --------------------------------------------------------------------------------
 // TCP client sockets
 
-define abstract class <tcp-client-socket> (<ip-socket-mixin>, <client-socket>)
-end class;
+define abstract class <tcp-client-socket> (<ip-socket-mixin>, <client-socket>) end;
 
 define method make
-    (class == <tcp-client-socket>, #rest initargs, #key address)
+    (class == <tcp-client-socket>, #rest initargs, #key)
  => (sock :: <tcp-client-socket>)
   apply(make,
         platform-socket-class(class),
-        address: as(<socket-address>, address), // convert strings
         initargs)
 end method;
 

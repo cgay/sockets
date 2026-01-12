@@ -3,7 +3,7 @@ Module: sockets-test-suite
 
 define test test-resolve-host ()
   let host = resolve-host("opendylan.org");
-  assert-equal(#["38.123.137.201"], map(address-string, host.host-addresses));
+  assert-equal(#["195.179.193.248"], map(address-string, host.host-addresses));
 end test;
 
 define test test-resolve-localhost ()
@@ -11,10 +11,10 @@ define test test-resolve-localhost ()
   assert-instance?(<host-address>, host);
   assert-false(empty?(host.host-addresses));
   let strings = map(address-string, host.host-addresses);
+  assert-true(member?("127.0.0.1", strings, test: \=));
   // These days do ALL machines have IPv6 addresses, at least locally?
   // I guess we'll find out.
-  assert-true(member?("127.0.0.1", strings, test: \=)
-                & member?("::1", strings, test: \=))
+  assert-true(member?("::1", strings, test: \=));
 end test;
 
 define test test-resolve-address ()

@@ -39,7 +39,7 @@ define function main ()
       unless (line = ".")
         let n = line.size;
         format-out("Sending %d bytes.\n", line.size); force-out();
-        write-bytes(sock, line);
+        send-bytes(sock, line);
         loop();
       end;
     end iterate;
@@ -57,11 +57,11 @@ define function main ()
 end function;
 
 define function reader-top-level (sock :: <client-socket>)
-  let buffer-size = 300;        // O(one line)
-  let buffer = make(<byte-string>, size: buffer-size);
   while (#t)
-    let nbytes = read-bytes(sock, buffer);
-    format-out("Received %s\n", copy-seq(buffer, end: nbytes));
+    let nbytes = read-bytes(sock);
+    let buf = sock.socket-input-buffer;
+    format-out("Received %s\n",
+               copy-seq(buf, start: buf.buffer-bpos end: buf.buffer-epos));
     force-out();
   end;
 end function;

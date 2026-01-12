@@ -14,14 +14,14 @@ define function main ()
     format-out("Connected to %s\n", host-port-string(sock, port));
     format-out("""Enter "." to quit.\n""");
     force-out();
-    let buffer = make(<byte-string>, size: 1000);
     iterate loop ()
       let line = read-line(*standard-input*, on-end-of-stream: ".");
       unless (line = ".")
         format-out("Sending %d bytes.\n", line.size); force-out();
-        write-bytes(sock, line);
-        let nbytes = read-bytes(sock, buffer);
-        format-out("Received: %=\n", copy-seq(buffer, end: nbytes));
+        send-bytes(sock, line);
+        let nbytes = receive-bytes(sock, count: line.size);
+        format-out("Received: %=\n",
+                   copy-seq(buf.buffer-data, start: buf.buffer-bpos end: buf.buffer-epos));
         force-out();
         loop();
       end;
