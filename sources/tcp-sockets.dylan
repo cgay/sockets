@@ -14,6 +14,13 @@ define method make
         initargs)
 end method;
 
+define method initialize
+    (sock :: <tcp-server-socket>, #key) => ()
+  next-method();
+  socket-option(sock, $so-reuseaddr) := 1;
+  // Set SO_LINGER also?
+end method;
+
 define method client-socket-class
     (sock :: <tcp-server-socket>) => (class == <tcp-client-socket>)
   <tcp-client-socket>
@@ -44,6 +51,13 @@ define method make
   apply(make,
         platform-socket-class(class),
         initargs)
+end method;
+
+define method initialize
+    (sock :: <tcp-client-socket>, #key) => ()
+  next-method();
+  socket-option(sock, $so-reuseaddr) := 1;
+  // Set SO_LINGER also?
 end method;
 
 define method close (sock :: <tcp-client-socket>, #key abort? :: <boolean>) => ()
