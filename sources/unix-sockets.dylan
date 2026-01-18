@@ -124,62 +124,58 @@ end method;
 
 define class <unix-tcp-server-socket> (<tcp-server-socket>) end;
 
-define method make
-    (class == <unix-tcp-server-socket>, #rest initargs,
-     #key descriptor, address, port :: <port> = 0, backlog :: <uint> = $somaxconn)
- => (sock :: <unix-tcp-server-socket>)
-  let address = as(<ip-address>, address); // convert strings
-  let sd = descriptor
-    | socket(address.address-family, $sock-stream, $af-unspec);
-  bind(sd, address, port);
-  listen(sd, backlog: backlog);
-  apply(next-method, class, descriptor: sd, address: address, port: port, initargs)
+define method initialize
+    (sock :: <unix-tcp-server-socket>, #key backlog :: <uint> = $somaxconn)
+ => ()
+  unless (sock.socket-descriptor)
+    sock.socket-descriptor
+      := socket(sock.socket-address.address-family, $sock-stream, $af-unspec);
+  end;
+  bind(sock.socket-descriptor, sock.socket-address, sock.socket-port);
+  // Must call next-method after bind so that a port is assigned to the socket descriptor
+  // before initialize(<ip-socket-mixin>) tries to read it and store it in socket-port.
+  next-method();
+  listen(sock.socket-descriptor, backlog: backlog);
 end method;
 
 define class <unix-tcp-client-socket> (<tcp-client-socket>) end;
 
-define method make
-    (class == <unix-tcp-client-socket>, #rest initargs,
-     #key descriptor, address, port)
- => (sock :: <unix-tcp-client-socket>)
-  let address = as(<ip-address>, address); // convert strings
-  let sd = descriptor
-    | socket(address.address-family, $sock-stream, $af-unspec);
-  if (~descriptor)
-    // This socket is being created by an end user, not by `accept`.
-    connect(sd, address, port);
+define method initialize
+    (sock :: <unix-tcp-client-socket>, #key descriptor)
+ => ()
+  next-method();
+  unless (sock.socket-descriptor)
+    sock.socket-descriptor
+      := socket(sock.socket-address.address-family, $sock-stream, $af-unspec);
   end;
-  apply(next-method, class, descriptor: sd, address: address, initargs)
+  connect(sock.socket-descriptor, sock.socket-address, sock.socket-port);
 end method;
 
 define class <unix-udp-server-socket> (<udp-server-socket>) end;
 
-define method make
-    (class == <unix-udp-server-socket>, #rest initargs,
-     #key descriptor, address :: <ip-address>, port :: <port> = 0,
-          backlog :: <uint> = $somaxconn)
- => (sock :: <unix-udp-server-socket>)
-  let sd = descriptor
-    | socket(address.address-family, $sock-dgram, $af-unspec);
-  bind(sd, address, port);
-  apply(next-method, class, descriptor: sd, port: port, initargs)
+define method initialize
+    (sock :: <unix-udp-server-socket>, #key) => ()
+  unless (sock.socket-descriptor)
+    sock.socket-descriptor
+      := socket(sock.socket-address.address-family, $sock-dgram, $af-unspec);
+  end;
+  bind(sock.socket-descriptor, sock.socket-address, sock.socket-port);
+  // Call next-method after bind so that a port is assigned to the socket descriptor
+  // before initialize(<ip-socket-mixin>) tries to update sock.socket-port.
+  next-method();
 end method;
 
 define class <unix-udp-client-socket> (<udp-client-socket>) end;
 
-define method make
-    (class == <unix-udp-client-socket>, #rest initargs,
-     #key descriptor, address :: <ip-address>, port)
- => (sock :: <unix-udp-client-socket>)
-  let sd = descriptor
-    | socket(address.address-family, $sock-dgram, $af-unspec);
-  // TODO: this is copied from <unix-tcp-client-socket> and we surely don't want to call
-  // connect here?  What do we want?  When do we want it?
-  if (~descriptor)
-    // This socket is being created by an end user, not by `accept`.
-    connect(sd, address, port);
+define method initialize
+    (sock :: <unix-udp-client-socket>, #key descriptor)
+ => ()
+  next-method();
+  unless (sock.socket-descriptor)
+    sock.socket-descriptor
+      := socket(sock.socket-address.address-family, $sock-dgram, $af-unspec);
   end;
-  apply(next-method, class, descriptor: sd, initargs)
+  connect(sock.socket-descriptor, sock.socket-address, sock.socket-port);
 end method;
 
 define constant $inet-addrstrlen :: <integer> = 16; // includes '\0'

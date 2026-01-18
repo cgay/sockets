@@ -9,9 +9,7 @@ define abstract class <tcp-server-socket> (<ip-socket-mixin>, <server-socket>) e
 define method make
     (class == <tcp-server-socket>, #rest initargs, #key)
  => (sock :: <tcp-server-socket>)
-  apply(make,
-        platform-socket-class(class),
-        initargs)
+  apply(make, platform-socket-class(class), initargs)
 end method;
 
 define method initialize
@@ -48,9 +46,7 @@ define abstract class <tcp-client-socket> (<ip-socket-mixin>, <client-socket>) e
 define method make
     (class == <tcp-client-socket>, #rest initargs, #key)
  => (sock :: <tcp-client-socket>)
-  apply(make,
-        platform-socket-class(class),
-        initargs)
+  apply(make, platform-socket-class(class), initargs)
 end method;
 
 define method initialize

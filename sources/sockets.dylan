@@ -3,7 +3,7 @@ Synopsis: Platform-independent sockets APIs
 
 
 define generic socket-address    (sock :: <socket>)    => (address :: <socket-address>);
-define generic socket-descriptor (sock :: <socket>)    => (desc :: <uint>);
+define generic socket-descriptor (sock :: <socket>)    => (desc :: <uint?>);
 define generic socket-port (sock :: <ip-socket-mixin>) => (port :: <port>);
 
 // Given a socket class return the platform-specific implementation class.
@@ -16,10 +16,10 @@ define generic client-socket-class
  => (class :: subclass(<client-socket>));
 
 define open abstract class <socket> (<closable-object>)
-  // Both Unix and Winsock2 use integer socket descriptors so we'll consider this
-  // universal to all sockets.
-  constant slot socket-descriptor :: <uint>,
-    required-init-keyword: descriptor:;
+  // The socket descriptor is usually #f until the `initialize` method has finished
+  // executing.
+  slot socket-descriptor :: <uint?> = #f,
+    init-keyword: descriptor:;
   constant slot socket-address :: <socket-address>,
     required-init-keyword: address:;
   constant slot socket-input-buffer :: <socket-buffer> = make(<byte-buffer>),
@@ -38,7 +38,8 @@ define abstract class <ip-socket-mixin> (<object>)
 end class;
 
 define method initialize
-    (sock :: <ip-socket-mixin>, #key address :: <socket-address>, port :: <port>) => ()
+    (sock :: <ip-socket-mixin>, #key address :: <socket-address>, port :: <port> = 0)
+ => ()
   next-method();
   if (port == 0)
     let (_, port) = host-and-port(sock);
@@ -46,6 +47,7 @@ define method initialize
   end;
 end method;
 
+// Not to be confused with a socket descriptor, which is the <uint> in the union below.
 define constant <socket-designator>
   = type-union(<socket>, <uint>);
 

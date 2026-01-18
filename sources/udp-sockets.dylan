@@ -20,10 +20,7 @@ define class <udp-server-socket> (<ip-socket-mixin>, <server-socket>) end;
 define method make
     (class == <udp-server-socket>, #rest initargs, #key address)
  => (sock :: <udp-server-socket>)
-  apply(make,
-        platform-socket-class(class),
-        address: as(<socket-address>, address), // convert strings
-        initargs)
+  apply(make, platform-socket-class(class), initargs)
 end method;
 
 define method client-socket-class
@@ -39,8 +36,5 @@ define class <udp-client-socket> (<ip-socket-mixin>, <client-socket>) end;
 define method make
     (class == <udp-client-socket>, #rest initargs, #key address)
  => (sock :: <udp-client-socket>)
-  apply(make,
-        platform-socket-class(class),
-        address: as(<socket-address>, address), // convert strings
-        initargs)
+  apply(make, platform-socket-class(class), initargs)
 end method;
