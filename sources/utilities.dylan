@@ -57,7 +57,12 @@ define sealed inline method size
   buf.buffer-data.size
 end method;
 
-define function buffer-full-at-end?
+define inline function available-bytes
+    (buf :: <socket-buffer>) => ( :: <uint>)
+  buf.buffer-epos - buf.buffer-bpos
+end function;
+
+define inline function buffer-full-at-end?
     (buf :: <socket-buffer>) => (full? :: <boolean>)
   buffer-epos == buf.size
 end function;

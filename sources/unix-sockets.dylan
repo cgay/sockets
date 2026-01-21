@@ -143,11 +143,11 @@ define class <unix-tcp-client-socket> (<tcp-client-socket>) end;
 define method initialize
     (sock :: <unix-tcp-client-socket>, #key descriptor)
  => ()
-  next-method();
   unless (sock.socket-descriptor)
     sock.socket-descriptor
       := socket(sock.socket-address.address-family, $sock-stream, $af-unspec);
   end;
+  next-method();
   connect(sock.socket-descriptor, sock.socket-address, sock.socket-port);
 end method;
 

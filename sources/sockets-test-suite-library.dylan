@@ -7,6 +7,9 @@ define library sockets-test-suite
   use uncommon-dylan;
 
   use sockets;
+
+  export
+    sockets-test-suite;
 end library;
 
 define module sockets-test-suite
@@ -18,4 +21,7 @@ define module sockets-test-suite
 
   use posix-sockets;
   use sockets;
+
+  export
+    <mock-socket>;
 end module;

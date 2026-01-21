@@ -78,7 +78,7 @@ define method send-bytes
              start: start, end: epos, address: address, port: port)
 end method;
 
-// Read data available on the socket into `socket`s buffer.  On exit, the socket's input
+// Read data available on the socket into `sock`s buffer.  On exit, the socket's input
 // buffer will contain (additional) new data unless end-of-input is encountered without
 // having read any bytes. (For example, the previous call read all the data and the
 // connection was closed.)
@@ -91,6 +91,24 @@ end method;
 define open generic receive-bytes
     (sock :: <socket>, #key count)
  => (nbytes :: <uint>, peer-address :: <socket-address?>, peer-port :: <port?>);
+
+define constant <byte?> = false-or(<byte>);
+
+define open generic receive-byte
+    (sock :: <socket>) => (byte :: <byte?>);
+
+define method receive-byte
+    (sock :: <socket>) => (byte :: <byte?>)
+  let buf = sock.socket-input-buffer;
+  if (buf.available-bytes == 0)
+    receive-bytes(sock);
+  end;
+  if (buf.available-bytes > 0)
+    let byte = buf.buffer-data[buf.buffer-bpos];
+    inc!(buf.buffer-bpos);
+    byte
+  end
+end method;
 
 define enum-class <eol-rule> (<object>)
   $crlf-only();
@@ -112,6 +130,34 @@ define open generic receive-line
 define method receive-line
     (sock :: <socket>, #key eol-rule :: <eol-rule> = $crlf-or-lf)
  => (line :: <string>, newline? :: <boolean>)
+  let (data, bpos, epos, newline?)
+    = receive-line-bounds(sock, eol-rule: eol-rule);
+  let len = epos - bpos;
+  let line = make(<string>, size: len, fill: '\0');
+  copy-bytes(line, 0, data, bpos, len);
+  values(line, newline?)
+end method;
+
+// Like `receive-line` but does not copy the line; instead the returned `data` is the
+// input buffer's buffer-data slot.  This is useful as an optimization if you know that
+// you will immediately parse or otherwise copy parts of the line.
+//
+// It is up to the caller to use the `data` before making any other call that would
+// affect the socket's input buffer. Upon return the input buffer's `buffer-bpos` has
+// been moved past `epos`. In other words the line has been consumed.
+//
+// Values:
+//   data - the socket's input buffer's `buffer-data` slot, returned as a convenience.
+//   bpos - the start index of the line in `data`.
+//   epos - the end index of the line in `data`, excluding any line end sequence.
+//   newline? - true if the line terminated with a newline sequence.
+define open generic receive-line-bounds
+    (sock :: <socket>, #key eol-rule)
+ => (data :: <sequence>, bpos :: <uint>, epos :: <uint>, newline? :: <boolean>);
+
+define method receive-line-bounds
+    (sock :: <socket>, #key eol-rule)
+ => (data :: <sequence>, bpos :: <uint>, epos :: <uint>, newline? :: <boolean>);
   let crlf-ok? = eol-rule ~== $lf-only;
   let buf :: <byte-char-buffer> = sock.socket-input-buffer; // can err if wrong type
   iterate loop (dbg-i = 0)
@@ -120,28 +166,18 @@ define method receive-line
     let epos :: <uint> = buf.buffer-epos;
     let len :: <integer> = epos - bpos;
     let newline-pos = position(data, '\n', start: bpos, end: epos);
-    // format-out("(%d) bpos: %=, epos: %=, len: %=, newline-pos: %=\n",
-    //            dbg-i, bpos, epos, len, newline-pos);
-    // force-out();
-    local
-      method make-line (eol-start, nl-pos)
-        // TODO: make API that doesn't create a copy but instead returns the bounds of
-        // the line in the current buffer.  More error-prone but more efficient.
-        let line = make(<byte-string>, size: eol-start - bpos);
-        copy-bytes(line, 0, data, bpos, eol-start - bpos);
-        buf.buffer-bpos := nl-pos + 1;
-        line
-      end method;
     if (newline-pos)
       let eol = newline-pos;
       if (crlf-ok?
             & eol - 1 >= bpos
             & data[eol - 1] == '\r')
-        values(make-line(eol - 1, newline-pos), #t)
+        buf.buffer-bpos := newline-pos + 1;
+        values(data, bpos, eol - 1, #t)
       elseif (eol-rule == $crlf-only)
         loop(dbg-i + 1)
       else
-        values(make-line(eol, eol), #t)
+        buf.buffer-bpos := eol + 1;
+        values(data, bpos, eol, #t)
       end
     elseif (buf.size - epos == 0)
       buffer-ensure-space(buf);
@@ -149,15 +185,15 @@ define method receive-line
     else
       // Read more data into buffer and check again for newline.
       let n = receive-bytes(sock /* TODO: , start: epos */);
-      // format-out("  receive-bytes => %d\n", n); force-out();
       if (n == 0)
-        values(make-line(epos, epos), #f)
+        buf.buffer-bpos := epos + 1;
+        values(data, bpos, epos, #f)
       else
         loop(dbg-i + 1)
       end
     end
   end iterate;
-end method receive-line;
+end method;
 
 /*
 define method peek-byte

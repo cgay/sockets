@@ -45,12 +45,14 @@ define module socket-shared
     buffer-data, buffer-data-setter,
     buffer-bpos, buffer-bpos-setter,
     buffer-epos, buffer-epos-setter,
+    available-bytes,
 
     // Non-streaming read/write uses receive/send teriminology because read/write is
     // taken by the streams APIs.
     // not yet: peek-byte, receive-byte
-    receive-line,
+    receive-line, receive-line-bounds, $crlf-only, $lf-only, $crlf-or-lf,
     receive-bytes,
+    receive-byte,
     send-bytes;
 end module socket-shared;
 

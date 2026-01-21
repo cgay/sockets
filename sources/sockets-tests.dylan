@@ -59,9 +59,11 @@ define class <mock-socket> (<socket>)
 end class;
 
 define method make
-    (class == <mock-socket>, #rest initargs, #key descriptor) => (sock :: <mock-socket>)
+    (class == <mock-socket>, #rest initargs, #key address, descriptor)
+ => (sock :: <mock-socket>)
   apply(next-method, class,
-        descriptor: descriptor | 123,
+        descriptor: descriptor | 54321,
+        address: address | "127.0.0.1",
         initargs)
 end method;
 
@@ -92,7 +94,7 @@ define method receive-bytes
 end method;
 
 define test test-receive-line ()
-  // By using a very small buffer We are testing (at a minimum):
+  // By using a very small buffer we are testing (at a minimum):
   // - Buffer required to grow in size.
   // - Line that crosses receive-bytes calls
   // - No newline at end of data
