@@ -39,13 +39,10 @@ define module socket-shared
 
     // Buffers
     <bytes>,
-    <socket-buffer>,            // abstract superclass
-    <byte-buffer>,
-    <byte-char-buffer>,
+    <socket-buffer>,
     buffer-data, buffer-data-setter,
     buffer-bpos, buffer-bpos-setter,
     buffer-epos, buffer-epos-setter,
-    available-bytes,
 
     // Non-streaming read/write uses receive/send teriminology because read/write is
     // taken by the streams APIs.

@@ -101,11 +101,8 @@ define test test-receive-line ()
   let chunk1 = "one one\ntwo\nthr";
   let chunk2 = "ee\nfour";
   let sock = make(<mock-socket>,
-                  input-buffer: make(<byte-char-buffer>,
-                                     data: make(<byte-string>, size: 5, fill: '\0')),
-                  address: "127.0.0.1",
-                  // Force buffer to grow during first receive-line.
-                  buffer-size: 5,
+                  input-buffer: make(<socket-buffer>,
+                                     data: make(<byte-vector>, size: 5, fill: 0)),
                   pending-input: list(chunk1, chunk2));
   let buf = sock.socket-input-buffer;
   assert-equal(5, buf.size);

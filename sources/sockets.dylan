@@ -22,7 +22,7 @@ define open abstract class <socket> (<closable-object>)
     init-keyword: descriptor:;
   constant slot socket-address :: <socket-address>,
     required-init-keyword: address:;
-  constant slot socket-input-buffer :: <socket-buffer> = make(<byte-buffer>),
+  constant slot socket-input-buffer :: <socket-buffer> = make(<socket-buffer>),
     init-keyword: input-buffer:;
 end class;
 
@@ -132,10 +132,7 @@ define method receive-line
  => (line :: <string>, newline? :: <boolean>)
   let (data, bpos, epos, newline?)
     = receive-line-bounds(sock, eol-rule: eol-rule);
-  let len = epos - bpos;
-  let line = make(<string>, size: len, fill: '\0');
-  copy-bytes(line, 0, data, bpos, len);
-  values(line, newline?)
+  values(copy-as-string(data, bpos, epos), newline?)
 end method;
 
 // Like `receive-line` but does not copy the line; instead the returned `data` is the
@@ -153,24 +150,24 @@ end method;
 //   newline? - true if the line terminated with a newline sequence.
 define open generic receive-line-bounds
     (sock :: <socket>, #key eol-rule)
- => (data :: <sequence>, bpos :: <uint>, epos :: <uint>, newline? :: <boolean>);
+ => (data :: <byte-vector>, bpos :: <uint>, epos :: <uint>, newline? :: <boolean>);
 
 define method receive-line-bounds
     (sock :: <socket>, #key eol-rule)
- => (data :: <sequence>, bpos :: <uint>, epos :: <uint>, newline? :: <boolean>);
+ => (data :: <byte-vector>, bpos :: <uint>, epos :: <uint>, newline? :: <boolean>);
   let crlf-ok? = eol-rule ~== $lf-only;
-  let buf :: <byte-char-buffer> = sock.socket-input-buffer; // can err if wrong type
+  let buf :: <socket-buffer> = sock.socket-input-buffer;
   iterate loop (dbg-i = 0)
-    let data :: <byte-string> = buf.buffer-data;
+    let data :: <byte-vector> = buf.buffer-data;
     let bpos :: <uint> = buf.buffer-bpos;
     let epos :: <uint> = buf.buffer-epos;
     let len :: <integer> = epos - bpos;
-    let newline-pos = position(data, '\n', start: bpos, end: epos);
+    let newline-pos = position(data, $lf, start: bpos, end: epos);
     if (newline-pos)
       let eol = newline-pos;
       if (crlf-ok?
             & eol - 1 >= bpos
-            & data[eol - 1] == '\r')
+            & data[eol - 1] == $cr)
         buf.buffer-bpos := newline-pos + 1;
         values(data, bpos, eol - 1, #t)
       elseif (eol-rule == $crlf-only)
