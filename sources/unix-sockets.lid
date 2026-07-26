@@ -9,6 +9,7 @@ Files: unix-library
        udp-sockets
 C-source-files: unix-helpers.c
 Target-type: dll
-Platforms: x86_64-darwin
+Platforms: aarch64-darwin
+           x86_64-darwin
            x86_64-freebsd
            x86_64-linux
