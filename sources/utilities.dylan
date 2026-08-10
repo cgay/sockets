@@ -56,12 +56,6 @@ define inline function buffer-full-at-end?
   buffer-epos == buf.size
 end function;
 
-define method buffer-offset-address
-    (buf :: <socket-buffer>) => (addr :: <machine-word>, count :: <uint>)
-  values(byte-storage-offset-address(buf.buffer-data, buf.buffer-epos),
-         buf.size - buf.buffer-epos)
-end method;
-
 define constant $cr :: <byte> = as(<byte>, '\r');
 define constant $lf :: <byte> = as(<byte>, '\n');
 

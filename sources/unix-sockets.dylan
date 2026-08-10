@@ -326,13 +326,19 @@ define method receive-bytes
       values(got, #f, #f)
     else
       let n = with-unix-socket-error ("recv")
-                let (address, length) = byte-storage-address(buf);
-                // Take care here not to request more than a TOTAL of `count` bytes, if
-                // `count` was given, because (for example) if the MSG_WAITALL socket
-                // option has been set and we request more than the user requests we
-                // might block unexpectedly.
-                let len = iff(count, min(length, count - got), length);
-                c-recv(sock-fd, address, len, flags)
+                let data :: <byte-vector> = buf.buffer-data;
+                let epos :: <uint> = buf.buffer-epos;
+                let available :: <uint> = data.size - epos;
+                with-object-byte-storage (address = data)
+                  // Take care here not to request more than a TOTAL of `count` bytes, if
+                  // `count` was given, because (for example) if the MSG_WAITALL socket
+                  // option has been set and we request more than the user requests we
+                  // might block unexpectedly.
+                  let n = iff(count,
+                              min(available, count - got),
+                              available);
+                  c-recv(sock-fd, u%+(address, epos), n, flags)
+                end
               end;
       if (n == 0)
         values(got, #f, #f)  // socket closed
@@ -359,9 +365,13 @@ define method receive-bytes
         := size-of(referenced-type(pointer-type));
       let nbytes
         = with-unix-socket-error ("recvfrom")
-            let (address, length) = buffer-offset-address(buf);
-            c-recvfrom(sock.socket-descriptor, address, length, flags,
-                       sockaddr, sockaddr-len)
+            let data :: <byte-vector> = buf.buffer-data;
+            let epos :: <uint> = buf.buffer-epos;
+            let available :: <uint> = data.size - epos;
+            with-object-byte-storage (address = data)
+              c-recvfrom(sock.socket-descriptor, address, available, flags,
+                         sockaddr, sockaddr-len)
+            end
           end;
       let address
         = inet-ntop(family, pointer-cast(<c-char*>, addr-getter(sockaddr)));
@@ -380,20 +390,25 @@ define method send-bytes
   let flags = 0;                // TODO
   iterate loop (sent :: <integer> = 0, remaining = epos - start)
     if (remaining > 0)
-      let offset-address = byte-storage-offset-address(bytes, start + sent);
       // TODO: if this errs we might want to put the total number of bytes sent into the
       //       error.
       let n = if (address)
                 with-sockaddr (sockaddr, ptr-type = address, port)
                   let storage = pointer-cast(<sockaddr-storage*>, sockaddr);
                   with-unix-socket-error ("sendto")
-                    c-sendto(sock-fd, offset-address, remaining, flags,
-                             sockaddr, storage.ss-len);
-                  end;
+                    with-object-byte-storage (address = bytes)
+                      let offset-address = u%+(address, start + sent);
+                      c-sendto(sock-fd, offset-address, remaining, flags,
+                               sockaddr, storage.ss-len);
+                    end
+                  end
                 end
               else
                 with-unix-socket-error ("send")
-                  c-send(sock-fd, offset-address, remaining, flags)
+                  with-object-byte-storage (address = bytes)
+                    let offset-address = u%+(address, start + sent);
+                    c-send(sock-fd, offset-address, remaining, flags)
+                  end
                 end
               end;
       loop(sent + n, remaining - n);
