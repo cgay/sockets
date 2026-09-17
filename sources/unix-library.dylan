@@ -29,7 +29,7 @@ define module socket-shared
         <ipv4-address>,
         <ipv6-address>,
           address-zone,
-        <host-address>,
+        <host>,
           host-name,
           host-addresses,
 
@@ -194,6 +194,7 @@ define module sockets-impl
     rename: { accept => %accept };
   use sockets;
 
+  use byte-storage;
   use byte-vector;
   use c-ffi;
   use common-dylan;

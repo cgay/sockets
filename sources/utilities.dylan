@@ -17,6 +17,21 @@ define constant <port>  = limited(<integer>, min: 0, max: #xffff);
 define constant <port?> = false-or(<port>);
 
 // --------------------------------------------------------------------------------
+// Debugging
+
+define variable *debug?* = #t;
+
+define function debug (msg, #rest args)
+  if (*debug?*)
+    if (~ends-with?(msg, "\n"))
+      msg := concatenate(msg, "\n");
+    end;
+    apply(format-out, msg, args);
+    force-out();
+  end;
+end function;
+
+// --------------------------------------------------------------------------------
 // Input Buffers
 
 define variable *buffer-default-bytes* :: <uint> = 4096;

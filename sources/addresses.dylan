@@ -4,14 +4,15 @@ Module: sockets-impl
 define generic address-string    (addr :: <socket-address>) => (string :: <string>);
 define generic address-zone      (addr :: <ipv6-address>)   => (zone   :: false-or(<string>));
 define generic address-path      (addr :: <unix-address>)   => (path   :: <string>);
-define generic host-name         (host :: <host-address>)   => (name   :: <string>);
-define generic host-addresses    (host :: <host-address>)   => (addrs  :: <sequence>);
+define generic host-name         (host :: <host>)           => (name   :: <string>);
+define generic host-addresses    (host :: <host>)           => (addrs  :: <sequence>);
 define generic wildcard-address? (addr :: <socket-address>) => (wildcard? :: <boolean>);
 
 define generic address-equal?
     (a1 :: <socket-address>, a2 :: <socket-address>) => (equal? :: <boolean>);
 
-define generic resolve-host (host-id :: <object>) => (host  :: <host-address>);
+// Lookup a host name and return a sequence of its <socket-address>es.
+define generic resolve-host (name :: <string>) => (addresses :: <sequence>);
 
 define abstract class <socket-address> (<object>) end;
 
@@ -28,14 +29,24 @@ define class <ipv6-address> (<ip-address>)
   constant slot address-zone :: false-or(<string>) = #f, init-keyword: zone:;
 end class;
 
-// Holds all known addresses for a host and (TODO) when establishing connections those
-// addresses are tried in turn until one works.
-define class <host-address> (<ip-address>)
-  constant slot host-addresses :: <sequence>, required-init-keyword: addresses:;
+// TODO: When establishing connections try all addresses in turn until one works.
+define class <host> (<socket-address>)
+  constant slot host-name :: <string>,
+    required-init-keyword: name:;
+  constant slot host-addresses :: <sequence>, // of <socket-address>
+    required-init-keyword: addresses:;
 end class;
 
-define method host-name (addr :: <host-address>) => (name :: <string>)
-  addr.address-string
+define method make
+    (class == <host>, #rest initargs, #key name, addresses)
+ => (host :: <host>)
+  let addrs = addresses | resolve-host(name);
+  // Convert strings to socket addresses if necessary.
+  apply(next-method, addresses: map(curry(as, <socket-address>), addrs), initargs)
+end method;
+
+define method address-string (addr :: <host>) => (name :: <string>)
+  addr.host-name
 end method;
 
 // The Windows implementation will support this too, so it is oddly not UNIX specific.
@@ -49,18 +60,16 @@ end class;
 define method make
     (class == <socket-address>, #rest initargs, #key string :: <string>)
  => (addr :: <socket-address>)
-  apply(make,
-        case
-          member?(':', string) =>
-            <ipv6-address>;
-          member?('/', string) | member?('\\', string) =>
-            <unix-address>;
-          every?(rcurry(member?, "0123456789."), string) =>
-            <ipv4-address>;
-          otherwise =>
-            <host-address>;
-        end,
-        initargs)
+  case
+    member?(':', string) =>
+      apply(make, <ipv6-address>, initargs);
+    member?('/', string) | member?('\\', string) =>
+      apply(make, <unix-address>, initargs);
+    every?(rcurry(member?, "0123456789."), string) =>
+      apply(make, <ipv4-address>, initargs);
+    otherwise =>
+      apply(make, <host>, addresses: list(string), initargs);
+  end
 end method;
 
 define method make
@@ -73,7 +82,7 @@ define method make
           every?(rcurry(member?, "0123456789."), string) =>
             <ipv4-address>;
           ~member?('/', string) & ~member?('\\', string) =>
-            <host-address>;
+            <host>;
           otherwise =>
             error(make(<invalid-ip-address>,
                        format-string: "%= is not a valid IPv4 or IPv6 address",
@@ -138,7 +147,7 @@ define method host-port-string
 end method;
 
 define method host-port-string
-    (addr :: <host-address>, port :: <port>) => (string :: <string>)
+    (addr :: <host>, port :: <port>) => (string :: <string>)
   concatenate(addr.host-name, ":", port.integer-to-string)
 end method;
 
@@ -174,7 +183,7 @@ define method address-equal?
 end method;
 
 define method address-equal?
-    (a1 :: <host-address>, a2 :: <host-address>) => (equal? :: <boolean>)
+    (a1 :: <host>, a2 :: <host>) => (equal? :: <boolean>)
   (a1.host-name = a2.host-name)
     & begin
         let a1-addrs = a1.host-addresses;

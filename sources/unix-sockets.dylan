@@ -411,6 +411,7 @@ define method send-bytes
                   end
                 end
               end;
+      debug("send-bytes sent %d bytes", n);
       loop(sent + n, remaining - n);
     end;
   end;
@@ -441,17 +442,12 @@ define function connect
 end function;
 
 define method resolve-host
-    (name :: <string>) => (host :: <host-address>)
+    (name :: <string>) => (addresses :: <sequence>)
   // TODO: detect if `name` is a presentation address
   let infos = get-address-info(name, "");
-  let addrs = remove-duplicates!(map(address-info-socket-address, infos),
-                                 test: address-equal?);
-  make(<host-address>,
-       string: name,
-       addresses: addrs)
+  remove-duplicates!(map(address-info-socket-address, infos),
+                     test: address-equal?)
 end method;
-
-// TODO: define method resolve-host (addr :: <ip-address>) => (host :: <host-address>)
 
 
 // Not sure if we'll need this in the long run. Could have get-address-info return
@@ -550,7 +546,11 @@ end method;
 // handled by more specific socket classes, i.e., <tcp-client-socket>.
 define method close (sock :: <socket>, #key abort? :: <boolean>) => ()
   with-unix-socket-error ("close")
-    c-close(sock.socket-descriptor)
+    // Not sure why posix_close isn't available on macOS, but posix_close(fd, 0) would
+    // avoid the need to use with-interrupt-repeat here.
+    with-interrupt-repeat
+      c-close(sock.socket-descriptor)
+    end
   end;
 end method;
 
