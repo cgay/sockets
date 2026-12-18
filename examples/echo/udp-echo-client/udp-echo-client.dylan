@@ -20,8 +20,12 @@ define function main ()
         format-out("Sending %d bytes.\n", line.size); force-out();
         send-bytes(sock, line);
         let nbytes = receive-bytes(sock, count: line.size);
-        format-out("Received: %=\n",
-                   copy-seq(buf.buffer-data, start: buf.buffer-bpos end: buf.buffer-epos));
+        let buf = sock.socket-input-buffer;
+        format-out("Received %d bytes: %=\n", nbytes,
+                   map-as(<byte-string>, curry(as, <character>),
+                          copy-seq(buf.buffer-data,
+                                   start: buf.buffer-bpos, end: buf.buffer-epos)));
+        buf.buffer-bpos := buf.buffer-epos; // consume the reply
         force-out();
         loop();
       end;

@@ -175,6 +175,7 @@ define module sockets
     $tcp-enable-ecn,
     $tcp-fastopen,
     $tcp-keepalive,
+    $tcp-keepidle,
     $tcp-keepcnt,
     $tcp-keepintvl,
     $tcp-maxseg,
@@ -198,6 +199,8 @@ define module sockets-impl
   use byte-vector;
   use c-ffi;
   use common-dylan;
+  use format,
+    import: { format-to-string };
   use format-out;               // temp
   use locators;
   use operating-system;

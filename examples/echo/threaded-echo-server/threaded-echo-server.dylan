@@ -47,7 +47,9 @@ define function peer-top-level
         format-out("echoing %d bytes from %s\n", nbytes, peer-id);
         force-out();
         let buf = peer-socket.socket-input-buffer;
-        send-bytes(peer-socket, buf, start: buf.buffer-bpos end: buf.buffer-epos);
+        send-bytes(peer-socket, buf.buffer-data,
+                   start: buf.buffer-bpos, end: buf.buffer-epos);
+        buf.buffer-bpos := buf.buffer-epos; // consume the echoed data
         loop();
       end;
     end;

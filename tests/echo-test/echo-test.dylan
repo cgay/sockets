@@ -63,7 +63,6 @@ end function;
 define function test-low-level-echo-client ()
   let client-addr = make(<socket-address>, string: "127.0.0.1");
   let client-socket = make(<tcp-client-socket>,
-                           input-buffer: make(<byte-char-buffer>),
                            address: client-addr,
                            port: *port*);
   format-out("Connected to %s\n", host-port-string(client-addr, *port*));
@@ -75,7 +74,9 @@ define function test-low-level-echo-client ()
     for (i from 1 to *iterations*)
       //format-out("c"); force-out();
       send-bytes(client-socket, send-buffer);
-      inc!(xfer-bytes, receieve-bytes(client-socket));
+      inc!(xfer-bytes, receive-bytes(client-socket));
+      let buf = client-socket.socket-input-buffer;
+      buf.buffer-bpos := buf.buffer-epos; // consume the echoed data
     end;
   results
     format-out("\nEchoed %d bytes in %d.%06d seconds, allocating %d bytes\n",
@@ -102,7 +103,8 @@ define function start-echo-server
           if (n > 0)
             let buf = peer.socket-input-buffer;
             send-bytes(peer, buf.buffer-data,
-                       start: buf.buffer-bpos, end: buf.buffer-epos)
+                       start: buf.buffer-bpos, end: buf.buffer-epos);
+            buf.buffer-bpos := buf.buffer-epos; // consume the echoed data
             loop();
           end;
         end iterate;

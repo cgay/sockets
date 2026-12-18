@@ -19,7 +19,7 @@ define constant <port?> = false-or(<port>);
 // --------------------------------------------------------------------------------
 // Debugging
 
-define variable *debug?* = #t;
+define variable *debug?* = #f;
 
 define function debug (msg, #rest args)
   if (*debug?*)
@@ -68,37 +68,37 @@ end function;
 
 define inline function buffer-full-at-end?
     (buf :: <socket-buffer>) => (full? :: <boolean>)
-  buffer-epos == buf.size
+  buf.buffer-epos == buf.size
 end function;
 
 define constant $cr :: <byte> = as(<byte>, '\r');
 define constant $lf :: <byte> = as(<byte>, '\n');
 
-// Ensure that there is space in the buffer so that new data may be added.  If `count` is
-// false then any amount of space is ok, otherwise `count` bytes must be available
-// (including any data already in the buffer).
+// Ensure that there are at least `count` free bytes (default 1) after `buffer-epos` so
+// that new data may be added.  Unconsumed data is slid to the beginning of the buffer if
+// that makes enough room, otherwise the buffer is grown.  Signals `<socket-error>` if the
+// buffer would have to grow past `*buffer-max-bytes*`.
 define method buffer-ensure-space
     (buf :: <socket-buffer>, #key count :: false-or(<uint>)) => ()
-  let data = buf.buffer-data;
-  if (count & data.size < count)
-    // Shortcut to avoid both sliding data and then copying it.
-    grow-buffer!(buf, count);
-  elseif (buf.buffer-bpos > 0)
+  let need :: <uint> = count | 1;
+  let data :: <byte-vector> = buf.buffer-data;
+  let bpos :: <uint> = buf.buffer-bpos;
+  let epos :: <uint> = buf.buffer-epos;
+  let nbytes :: <uint> = epos - bpos;
+  if (data.size - epos >= need)
+    #f                          // Already enough room.
+  elseif (data.size - nbytes >= need)
     // Slide buffer data to beginning of buffer to make more room.
-    let bpos :: <uint> = buf.buffer-bpos;
-    let epos :: <uint> = buf.buffer-epos;
-    let nbytes :: <integer> = epos - bpos;
     copy-bytes(data, 0, data, bpos, nbytes);
     buf.buffer-bpos := 0;
     buf.buffer-epos := nbytes;
-  elseif (data.size <= *buffer-max-bytes*)
-    let new-size = min(floor/(buf.size * 3, 2), *buffer-max-bytes*);
-    grow-buffer!(buf, iff(count,
-                          max(count, new-size),
-                          new-size));
-  else
-    socket-error("buffer has reached the maximum size, %d bytes",
+  elseif (nbytes + need > *buffer-max-bytes*)
+    socket-error("buffer would exceed the maximum size, %d bytes",
                  *buffer-max-bytes*);
+  else
+    let new-size = min(max(nbytes + need, floor/(data.size * 3, 2)),
+                       *buffer-max-bytes*);
+    grow-buffer!(buf, new-size);
   end;
 end method;
 

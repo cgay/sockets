@@ -153,43 +153,49 @@ define open generic receive-line-bounds
  => (data :: <byte-vector>, bpos :: <uint>, epos :: <uint>, newline? :: <boolean>);
 
 define method receive-line-bounds
-    (sock :: <socket>, #key eol-rule)
+    (sock :: <socket>, #key eol-rule :: <eol-rule> = $crlf-or-lf)
  => (data :: <byte-vector>, bpos :: <uint>, epos :: <uint>, newline? :: <boolean>);
   let crlf-ok? = eol-rule ~== $lf-only;
   let buf :: <socket-buffer> = sock.socket-input-buffer;
-  iterate loop (dbg-i = 0)
+  // `scanned` is the number of bytes after buffer-bpos that are known not to contain a
+  // line end.  It is relative to bpos because buffer-ensure-space may move the data.
+  iterate loop (scanned :: <uint> = 0)
+    // Re-read the buffer state on each iteration since buffer-ensure-space and
+    // receive-bytes may replace the data vector or move bpos/epos.
     let data :: <byte-vector> = buf.buffer-data;
     let bpos :: <uint> = buf.buffer-bpos;
     let epos :: <uint> = buf.buffer-epos;
-    let len :: <integer> = epos - bpos;
-    let newline-pos = position(data, $lf, start: bpos, end: epos);
-    if (newline-pos)
-      let eol = newline-pos;
-      if (crlf-ok?
-            & eol - 1 >= bpos
-            & data[eol - 1] == $cr)
-        buf.buffer-bpos := newline-pos + 1;
-        values(data, bpos, eol - 1, #t)
+    let lf-pos = position(data, $lf, start: bpos + scanned, end: epos);
+    if (lf-pos)
+      let cr? = crlf-ok? & lf-pos > bpos & data[lf-pos - 1] == $cr;
+      if (cr?)
+        buf.buffer-bpos := lf-pos + 1;
+        values(data, bpos, lf-pos - 1, #t)
       elseif (eol-rule == $crlf-only)
-        loop(dbg-i + 1)
+        // A bare LF is part of the line; keep looking after it.
+        loop(lf-pos + 1 - bpos)
       else
-        buf.buffer-bpos := eol + 1;
-        values(data, bpos, eol, #t)
+        buf.buffer-bpos := lf-pos + 1;
+        values(data, bpos, lf-pos, #t)
       end
-    elseif (buf.size - epos == 0)
-      buffer-ensure-space(buf);
-      loop(dbg-i + 1)
     else
-      // Read more data into buffer and check again for newline.
-      let n = receive-bytes(sock /* TODO: , start: epos */);
+      if (buf.buffer-full-at-end?)
+        buffer-ensure-space(buf);
+      end;
+      // Read more data into the buffer and check again for a line end.
+      let n = receive-bytes(sock);
       if (n == 0)
-        buf.buffer-bpos := epos + 1;
+        // End of input: return whatever unconsumed data remains as the last line.
+        let data :: <byte-vector> = buf.buffer-data;
+        let bpos :: <uint> = buf.buffer-bpos;
+        let epos :: <uint> = buf.buffer-epos;
+        buf.buffer-bpos := epos;
         values(data, bpos, epos, #f)
       else
-        loop(dbg-i + 1)
+        loop(epos - bpos)
       end
     end
-  end iterate;
+  end iterate
 end method;
 
 /*

@@ -8,9 +8,11 @@ define test test-socket-option ()
 
     let receive-buffer-size = socket-option(sock-fd, $so-rcvbuf);
     assert-true(receive-buffer-size > 0);
-    socket-option(sock-fd, $so-rcvbuf) := 123;
-    assert-equal(123, socket-option(sock-fd, $so-rcvbuf),
-                 "socket-option-setter works for integers");
+    // Linux doubles the requested value (to allow for bookkeeping overhead) and
+    // enforces a minimum, so only check that it is at least what we asked for.
+    socket-option(sock-fd, $so-rcvbuf) := 65536;
+    assert-true(socket-option(sock-fd, $so-rcvbuf) >= 65536,
+                "socket-option-setter works for integers");
 
     // TODO: set a 'struct timeval' option like SO_RCVTIMEO
     // TODO: set a 'struct linger' option like SO_LINGER

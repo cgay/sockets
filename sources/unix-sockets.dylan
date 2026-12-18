@@ -9,7 +9,7 @@ Module: sockets-impl
 //     <sockaddr*> et al.
 
 
-// Darwin. TODO: platforms
+// These values are the same on Linux, Darwin, and FreeBSD.
 define enum errors ()
   $eintr  = 4 "EINTR";
   $erange = 34 "ERANGE";
@@ -30,7 +30,8 @@ define function last-error () => (errno :: <integer>, message :: false-or(<strin
       // ERANGE means the message is truncated, which we can live with.
       values(errno, concatenate(copy-sequence(buffer, end: epos), " [truncated]"))
     else
-      values(errno, "bug: couldn't get error message; strerror_r returned %d", res)
+      values(errno, format-to-string("bug: couldn't get error message; strerror_r returned %d",
+                                     res))
     end
   end
 end function;
@@ -143,12 +144,16 @@ define class <unix-tcp-client-socket> (<tcp-client-socket>) end;
 define method initialize
     (sock :: <unix-tcp-client-socket>, #key descriptor)
  => ()
-  unless (sock.socket-descriptor)
+  // If a descriptor was provided (e.g., by `accept`) the socket is already connected.
+  let connect? = ~descriptor;
+  if (connect?)
     sock.socket-descriptor
       := socket(sock.socket-address.address-family, $sock-stream, $af-unspec);
   end;
   next-method();
-  connect(sock.socket-descriptor, sock.socket-address, sock.socket-port);
+  if (connect?)
+    connect(sock.socket-descriptor, sock.socket-address, sock.socket-port);
+  end;
 end method;
 
 define class <unix-udp-server-socket> (<udp-server-socket>) end;
@@ -316,44 +321,55 @@ define method receive-bytes
     (sock :: <socket>, #key count :: <uint?>)
  => (nbytes :: <uint>, peer-address == #f, peer-port == #f)
   let buf :: <socket-buffer> = sock.socket-input-buffer;
-  if (count | buf.buffer-full-at-end?)
-    buffer-ensure-space(buf, count: count);
-  end;
+  // Make room for all `count` bytes up front (or at least one byte) so that we don't
+  // repeatedly slide or grow the buffer inside the loop.
+  buffer-ensure-space(buf, count: count);
   let sock-fd :: <uint> = sock.socket-descriptor;
   let flags = 0;                // TODO
-  iterate loop (got = 0)
+  iterate loop (got :: <uint> = 0)
     if (got > 0 & (~count | got >= count))
       values(got, #f, #f)
     else
-      let n = with-unix-socket-error ("recv")
-                let data :: <byte-vector> = buf.buffer-data;
-                let epos :: <uint> = buf.buffer-epos;
-                let available :: <uint> = data.size - epos;
-                with-object-byte-storage (address = data)
-                  // Take care here not to request more than a TOTAL of `count` bytes, if
-                  // `count` was given, because (for example) if the MSG_WAITALL socket
-                  // option has been set and we request more than the user requests we
-                  // might block unexpectedly.
-                  let n = iff(count,
-                              min(available, count - got),
-                              available);
-                  c-recv(sock-fd, u%+(address, epos), n, flags)
-                end
-              end;
+      if (buf.buffer-full-at-end?)
+        buffer-ensure-space(buf);
+      end;
+      let n :: <integer>
+        = with-unix-socket-error ("recv")
+            // Re-read the buffer state each time because buffer-ensure-space may have
+            // replaced the data vector or moved the data.
+            let data :: <byte-vector> = buf.buffer-data;
+            let epos :: <uint> = buf.buffer-epos;
+            let available :: <uint> = data.size - epos;
+            with-object-byte-storage (address = data)
+              // Take care here not to request more than a TOTAL of `count` bytes, if
+              // `count` was given, because (for example) if the MSG_WAITALL socket
+              // option has been set and we request more than the user requests we
+              // might block unexpectedly.
+              let n = iff(count,
+                          min(available, count - got),
+                          available);
+              c-recv(sock-fd, u%+(address, epos), n, flags)
+            end
+          end;
       if (n == 0)
-        values(got, #f, #f)  // socket closed
+        values(got, #f, #f)  // end of input (peer closed the connection)
       else
+        buf.buffer-epos := buf.buffer-epos + n;
         loop(got + n)
       end
     end
   end
 end method;
 
-// UDP server sockets call POSIX readfrom and return the peer address+port.
+// UDP server sockets call POSIX recvfrom and return the peer address+port.  Each call
+// receives exactly one datagram, which is appended to the input buffer at buffer-epos.
+// If the datagram is larger than the free space in the buffer the excess is discarded by
+// the OS, so `count` may be used to request a minimum amount of free space.
 define method receive-bytes
     (sock :: <udp-server-socket>, #key count :: <uint?>)
  => (nbytes :: <uint>, peer-addr :: <socket-address>, peer-port :: <port>)
   let buf :: <socket-buffer> = sock.socket-input-buffer;
+  buffer-ensure-space(buf, count: count);
   let flags = 0;                // TODO
   with-stack-structure (storage :: <sockaddr-storage*>)
     clear-memory!(storage, size-of(<sockaddr-storage>));
@@ -361,18 +377,18 @@ define method receive-bytes
       = socket-address-info(sock);
     let sockaddr = pointer-cast(pointer-type, storage);
     with-stack-structure (sockaddr-len :: <socklen-t*>)
-      pointer-value(sockaddr-len)
-        := size-of(referenced-type(pointer-type));
-      let nbytes
+      pointer-value(sockaddr-len) := size-of(<sockaddr-storage>);
+      let nbytes :: <integer>
         = with-unix-socket-error ("recvfrom")
             let data :: <byte-vector> = buf.buffer-data;
             let epos :: <uint> = buf.buffer-epos;
             let available :: <uint> = data.size - epos;
             with-object-byte-storage (address = data)
-              c-recvfrom(sock.socket-descriptor, address, available, flags,
-                         sockaddr, sockaddr-len)
+              c-recvfrom(sock.socket-descriptor, u%+(address, epos), available, flags,
+                         pointer-cast(<sockaddr*>, storage), sockaddr-len)
             end
           end;
+      buf.buffer-epos := buf.buffer-epos + nbytes;
       let address
         = inet-ntop(family, pointer-cast(<c-char*>, addr-getter(sockaddr)));
       values(nbytes,
@@ -394,12 +410,12 @@ define method send-bytes
       //       error.
       let n = if (address)
                 with-sockaddr (sockaddr, ptr-type = address, port)
-                  let storage = pointer-cast(<sockaddr-storage*>, sockaddr);
+                  let sockaddr-len = size-of(referenced-type(ptr-type));
                   with-unix-socket-error ("sendto")
                     with-object-byte-storage (address = bytes)
                       let offset-address = u%+(address, start + sent);
                       c-sendto(sock-fd, offset-address, remaining, flags,
-                               sockaddr, storage.ss-len);
+                               sockaddr, sockaddr-len);
                     end
                   end
                 end
@@ -421,7 +437,7 @@ define not-inline function initialize-sockaddr-storage
     (storage :: <sockaddr-storage*>, addr :: <socket-address>, port :: <port?>) => ()
   let (ptr-type, family, addr*, _, port-setter)
     = socket-address-info(addr);
-  storage.ss-len := size-of(referenced-type(ptr-type));
+  set-sockaddr-length(storage, size-of(referenced-type(ptr-type)));
   storage.ss-family := family;
   let sockaddr = pointer-cast(ptr-type, storage);
   if (port)
@@ -560,13 +576,15 @@ define enum-class <protocol-level> (<object>)
 
   $ipproto-tcp(name: "IPPROTO_TCP", value: 6);
   $ipproto-udp(name: "IPPROTO_UDP", value: 17);
-  $sol-socket (name: "SOL_SOCKET",  value: #xffff);
+  $sol-socket (name: "SOL_SOCKET",  value: $c-sol-socket);
 end enum-class;
 
 ignore($protocol-level-instances);
 
-// This is not a complete list of options and it may not be the same on all platforms.
-// Users may make their own instances of this class if needed, or call c-setsockopt.
+// This is not a complete list of options. The values come from the platform-specific
+// *-constants.dylan files; options that don't exist on the current platform have a
+// value of #f and signal <socket-error> if used. Users may make their own instances
+// of this class if needed, or call c-setsockopt.
 define enum-class <socket-option> (<object>)
   constant slot socket-option-name :: <string>,
     required-init-keyword: name:;
@@ -574,50 +592,51 @@ define enum-class <socket-option> (<object>)
     required-init-keyword: level:;
   // POSIX terminology for this is "name" even though it's an int, but we use "name" for
   // the string above and "value" here.
-  constant slot socket-option-value :: <uint>,
+  constant slot socket-option-value :: false-or(<uint>),
     required-init-keyword: value:;
   constant slot socket-option-read-only? :: <boolean> = #f,
     init-keyword: read-only?:;
 
-  $udp-nocksum(name: "UDP_NOCKSUM", level: $ipproto-udp, value: 1);
+  $udp-nocksum(name: "UDP_NOCKSUM", level: $ipproto-udp, value: $c-udp-nocksum);
 
-  $tcp-nodelay           (name: "TCP_NODELAY",           level: $ipproto-tcp, value: #x01);
-  $tcp-maxseg            (name: "TCP_MAXSEG",            level: $ipproto-tcp, value: #x02);
-  $tcp-nopush            (name: "TCP_NOPUSH",            level: $ipproto-tcp, value: #x04);
-  $tcp-noopt             (name: "TCP_NOOPT",             level: $ipproto-tcp, value: #x08);
-  $tcp-keepalive         (name: "TCP_KEEPALIVE",         level: $ipproto-tcp, value: #x10);
-  $tcp-connectiontimeout (name: "TCP_CONNECTIONTIMEOUT", level: $ipproto-tcp, value: #x20);
-  $persist-timeout       (name: "PERSIST_TIMEOUT",       level: $ipproto-tcp, value: #x40);
-  $tcp-rxt               (name: "TCP_RXT_CONNDROPTIME",  level: $ipproto-tcp, value: #x80);
-  $tcp-rxt-findrop       (name: "TCP_RXT_FINDROP",       level: $ipproto-tcp, value: #x100);
-  $tcp-keepintvl         (name: "TCP_KEEPINTVL",         level: $ipproto-tcp, value: #x101);
-  $tcp-keepcnt           (name: "TCP_KEEPCNT",           level: $ipproto-tcp, value: #x102);
-  $tcp-sendmoreacks      (name: "TCP_SENDMOREACKS",      level: $ipproto-tcp, value: #x103);
-  $tcp-enable-ecn        (name: "TCP_ENABLE_ECN",        level: $ipproto-tcp, value: #x104);
-  $tcp-fastopen          (name: "TCP_FASTOPEN",          level: $ipproto-tcp, value: #x105);
-  $tcp-connection-info   (name: "TCP_CONNECTION_INFO",   level: $ipproto-tcp, value: #x106);
-  $tcp-notsent-lowat     (name: "TCP_NOTSENT_LOWAT",     level: $ipproto-tcp, value: #x201);
+  $tcp-nodelay           (name: "TCP_NODELAY",           level: $ipproto-tcp, value: $c-tcp-nodelay);
+  $tcp-maxseg            (name: "TCP_MAXSEG",            level: $ipproto-tcp, value: $c-tcp-maxseg);
+  $tcp-nopush            (name: "TCP_NOPUSH",            level: $ipproto-tcp, value: $c-tcp-nopush);
+  $tcp-noopt             (name: "TCP_NOOPT",             level: $ipproto-tcp, value: $c-tcp-noopt);
+  $tcp-keepalive         (name: "TCP_KEEPALIVE",         level: $ipproto-tcp, value: $c-tcp-keepalive);
+  $tcp-keepidle          (name: "TCP_KEEPIDLE",          level: $ipproto-tcp, value: $c-tcp-keepidle);
+  $tcp-connectiontimeout (name: "TCP_CONNECTIONTIMEOUT", level: $ipproto-tcp, value: $c-tcp-connectiontimeout);
+  $persist-timeout       (name: "PERSIST_TIMEOUT",       level: $ipproto-tcp, value: $c-persist-timeout);
+  $tcp-rxt               (name: "TCP_RXT_CONNDROPTIME",  level: $ipproto-tcp, value: $c-tcp-rxt);
+  $tcp-rxt-findrop       (name: "TCP_RXT_FINDROP",       level: $ipproto-tcp, value: $c-tcp-rxt-findrop);
+  $tcp-keepintvl         (name: "TCP_KEEPINTVL",         level: $ipproto-tcp, value: $c-tcp-keepintvl);
+  $tcp-keepcnt           (name: "TCP_KEEPCNT",           level: $ipproto-tcp, value: $c-tcp-keepcnt);
+  $tcp-sendmoreacks      (name: "TCP_SENDMOREACKS",      level: $ipproto-tcp, value: $c-tcp-sendmoreacks);
+  $tcp-enable-ecn        (name: "TCP_ENABLE_ECN",        level: $ipproto-tcp, value: $c-tcp-enable-ecn);
+  $tcp-fastopen          (name: "TCP_FASTOPEN",          level: $ipproto-tcp, value: $c-tcp-fastopen);
+  $tcp-connection-info   (name: "TCP_CONNECTION_INFO",   level: $ipproto-tcp, value: $c-tcp-connection-info);
+  $tcp-notsent-lowat     (name: "TCP_NOTSENT_LOWAT",     level: $ipproto-tcp, value: $c-tcp-notsent-lowat);
 
   // https://pubs.opengroup.org/onlinepubs/9799919799/functions/V2_chap02.html#tag_16_10_16
-  $so-acceptconn(name: "SO_ACCEPTCONN", level: $sol-socket, value: #x0002, read-only?: #t);
-  $so-broadcast (name: "SO_BROADCAST",  level: $sol-socket, value: #x0020);
-  $so-debug     (name: "SO_DEBUG",      level: $sol-socket, value: #x0001);
+  $so-acceptconn(name: "SO_ACCEPTCONN", level: $sol-socket, value: $c-so-acceptconn, read-only?: #t);
+  $so-broadcast (name: "SO_BROADCAST",  level: $sol-socket, value: $c-so-broadcast);
+  $so-debug     (name: "SO_DEBUG",      level: $sol-socket, value: $c-so-debug);
 //$so-domain    (name: "SO_DOMAIN",     level: $sol-socket, value: ???, read-only?: #t); // Not on macOS
-  $so-dontroute (name: "SO_DONTROUTE",  level: $sol-socket, value: #x0010);
-  $so-error     (name: "SO_ERROR",      level: $sol-socket, value: #x1007, read-only?: #t);
-  $so-keepalive (name: "SO_KEEPALIVE",  level: $sol-socket, value: #x0008);
-  $so-linger    (name: "SO_LINGER",     level: $sol-socket, value: #x0080);
-  $so-linger-sec(name: "SO_LINGER_SEC", level: $sol-socket, value: #x1080);
-  $so-oobinline (name: "SO_OOBINLINE",  level: $sol-socket, value: #x0100);
+  $so-dontroute (name: "SO_DONTROUTE",  level: $sol-socket, value: $c-so-dontroute);
+  $so-error     (name: "SO_ERROR",      level: $sol-socket, value: $c-so-error, read-only?: #t);
+  $so-keepalive (name: "SO_KEEPALIVE",  level: $sol-socket, value: $c-so-keepalive);
+  $so-linger    (name: "SO_LINGER",     level: $sol-socket, value: $c-so-linger);
+  $so-linger-sec(name: "SO_LINGER_SEC", level: $sol-socket, value: $c-so-linger-sec);
+  $so-oobinline (name: "SO_OOBINLINE",  level: $sol-socket, value: $c-so-oobinline);
 //$so-protocol  (name: "SO_PROTOCOL",   level: $sol-socket, value: ???, read-only?: #t); // Not on macOS
-  $so-reuseaddr (name: "SO_REUSEADDR",  level: $sol-socket, value: #x0004);
-  $so-sndbuf    (name: "SO_SNDBUF",     level: $sol-socket, value: #x1001);
-  $so-rcvbuf    (name: "SO_RCVBUF",     level: $sol-socket, value: #x1002);
-  $so-sndlowat  (name: "SO_SNDLOWAT",   level: $sol-socket, value: #x1003);
-  $so-rcvlowat  (name: "SO_RCVLOWAT",   level: $sol-socket, value: #x1004);
-  $so-sndtimeo  (name: "SO_SNDTIMEO",   level: $sol-socket, value: #x1005);
-  $so-rcvtimeo  (name: "SO_RCVTIMEO",   level: $sol-socket, value: #x1006);
-  $so-type      (name: "SO_TYPE",       level: $sol-socket, value: #x1008, read-only?: #t);
+  $so-reuseaddr (name: "SO_REUSEADDR",  level: $sol-socket, value: $c-so-reuseaddr);
+  $so-sndbuf    (name: "SO_SNDBUF",     level: $sol-socket, value: $c-so-sndbuf);
+  $so-rcvbuf    (name: "SO_RCVBUF",     level: $sol-socket, value: $c-so-rcvbuf);
+  $so-sndlowat  (name: "SO_SNDLOWAT",   level: $sol-socket, value: $c-so-sndlowat);
+  $so-rcvlowat  (name: "SO_RCVLOWAT",   level: $sol-socket, value: $c-so-rcvlowat);
+  $so-sndtimeo  (name: "SO_SNDTIMEO",   level: $sol-socket, value: $c-so-sndtimeo);
+  $so-rcvtimeo  (name: "SO_RCVTIMEO",   level: $sol-socket, value: $c-so-rcvtimeo);
+  $so-type      (name: "SO_TYPE",       level: $sol-socket, value: $c-so-type, read-only?: #t);
 end enum-class;
 
 ignore($socket-option-instances);
@@ -625,15 +644,23 @@ ignore($socket-option-instances);
 // TODO: So far we only support integer-valued socket options.
 //       Should at least support "struct linger" and "struct timeval".
 
+define function check-option-supported (option :: <socket-option>) => (value :: <uint>)
+  option.socket-option-value
+    | socket-error("%s option %s is not supported on this platform",
+                   option.socket-option-level.protocol-level-name,
+                   option.socket-option-name)
+end function;
+
 define method socket-option
     (sock-fd :: <uint>, option :: <socket-option>) => (value)
+  let option-name = check-option-supported(option);
   with-stack-structure (option-value :: <c-int*>)
     with-stack-structure (option-len :: <socklen-t*>)
       pointer-value(option-len) := size-of(<c-int>);
       with-unix-socket-error ("getsockopt")
         c-getsockopt(sock-fd,
                      option.socket-option-level.protocol-level-value,
-                     option.socket-option-value, // "option_name"
+                     option-name,
                      option-value,
                      option-len)
       end;
@@ -645,6 +672,7 @@ end method;
 define method socket-option-setter
     (new-value :: <integer>, sock-fd :: <uint>, option :: <socket-option>)
  => (new-value)
+  let option-name = check-option-supported(option);
   if (option.socket-option-read-only?)
     socket-error("%s option %s is read-only",
                  option.socket-option-level.protocol-level-name,
@@ -655,7 +683,7 @@ define method socket-option-setter
     with-unix-socket-error ("setsockopt")
       c-setsockopt(sock-fd,
                    option.socket-option-level.protocol-level-value,
-                   option.socket-option-value, // "option_name"
+                   option-name,
                    option-value,
                    size-of(<c-int>))
     end;

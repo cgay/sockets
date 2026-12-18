@@ -38,8 +38,8 @@ define function main ()
       let line = read-line(*standard-input*, on-end-of-stream: ".");
       unless (line = ".")
         let n = line.size;
-        format-out("Sending %d bytes.\n", line.size); force-out();
-        send-bytes(sock, line);
+        format-out("Sending %d bytes.\n", line.size + 1); force-out();
+        send-bytes(sock, concatenate(line, "\n"));
         loop();
       end;
     end iterate;
@@ -57,12 +57,15 @@ define function main ()
 end function;
 
 define function reader-top-level (sock :: <client-socket>)
-  while (#t)
-    let nbytes = read-bytes(sock);
-    let buf = sock.socket-input-buffer;
-    format-out("Received %s\n",
-               copy-seq(buf, start: buf.buffer-bpos end: buf.buffer-epos));
-    force-out();
+  iterate loop ()
+    let (line, newline?) = receive-line(sock);
+    if (newline? | ~line.empty?)
+      format-out("Received %=\n", line);
+      force-out();
+    end;
+    if (newline?)
+      loop();
+    end;
   end;
 end function;
 

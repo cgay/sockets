@@ -1,0 +1,56 @@
+Module: sockets-impl
+
+// FreeBSD constant values, from FreeBSD's sys/socket.h, netinet/tcp.h, and sys/un.h.
+// These have not been verified against a FreeBSD system.
+
+define constant $somaxconn = 128;
+
+define enum address-family ()
+  $af-unspec = 0  "AF_UNSPEC";
+  $af-unix   = 1  "AF_UNIX";
+  $af-inet   = 2  "AF_INET";
+  $af-inet6  = 28 "AF_INET6";
+end enum;
+
+define constant $sun-path-size = 104;
+
+define constant $c-sol-socket = #xffff;
+
+// Socket option values ("option_name" in POSIX terms). #f means the option is not
+// available on this platform; using it signals <socket-error>. These are used to make
+// the <socket-option> instances in unix-sockets.dylan.
+define constant $c-udp-nocksum = #f;
+define constant $c-tcp-nodelay = 1;
+define constant $c-tcp-maxseg = 2;
+define constant $c-tcp-nopush = 4;
+define constant $c-tcp-noopt = 8;
+define constant $c-tcp-keepalive = #f;       // use $tcp-keepidle
+define constant $c-tcp-keepidle = #x100;
+define constant $c-tcp-connectiontimeout = #f;
+define constant $c-persist-timeout = #f;
+define constant $c-tcp-rxt = #f;
+define constant $c-tcp-rxt-findrop = #f;
+define constant $c-tcp-keepintvl = #x200;
+define constant $c-tcp-keepcnt = #x400;
+define constant $c-tcp-sendmoreacks = #f;
+define constant $c-tcp-enable-ecn = #f;
+define constant $c-tcp-fastopen = #x401;
+define constant $c-tcp-connection-info = #f; // TCP_INFO (0x20) is similar
+define constant $c-tcp-notsent-lowat = #f;
+define constant $c-so-acceptconn = 2;
+define constant $c-so-broadcast = #x20;
+define constant $c-so-debug = 1;
+define constant $c-so-dontroute = #x10;
+define constant $c-so-error = #x1007;
+define constant $c-so-keepalive = 8;
+define constant $c-so-linger = #x80;
+define constant $c-so-linger-sec = #f;
+define constant $c-so-oobinline = #x100;
+define constant $c-so-reuseaddr = 4;
+define constant $c-so-sndbuf = #x1001;
+define constant $c-so-rcvbuf = #x1002;
+define constant $c-so-sndlowat = #x1003;
+define constant $c-so-rcvlowat = #x1004;
+define constant $c-so-sndtimeo = #x1005;
+define constant $c-so-rcvtimeo = #x1006;
+define constant $c-so-type = #x1008;

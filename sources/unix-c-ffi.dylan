@@ -1,6 +1,8 @@
 Module: sockets-impl
 
-// TODO: non-Darwin platform differences
+// Platform-independent C-FFI definitions.  Constants and C struct layouts that differ
+// between platforms are in linux-c-ffi.dylan, bsd-c-ffi.dylan (Darwin and FreeBSD), and
+// the *-constants.dylan files.  Each platform has its own .lid file.
 
 // This code was originally written using the macOS 15.5 SDK C header files and
 // https://pubs.opengroup.org/onlinepubs/9799919799/idx/networking.html as references.
@@ -48,15 +50,6 @@ define simple-C-mapped-subtype <c-bytes> (<C-void*>)
     export-function: identity;
 end;
 
-define constant $somaxconn = 128;
-
-define enum address-family ()
-  $af-unspec = 0  "AF_UNSPEC";
-  $af-unix   = 1  "AF_UNIX";
-  $af-inet   = 2  "AF_INET";
-  $af-inet6  = 30 "AF_INET6";  // TODO: 10 on Linux
-end enum;
-
 define enum socket-type ()
   $sock-stream    = 1 "SOCK_STREAM";
   $sock-dgram     = 2 "SOCK_DGRAM";
@@ -68,21 +61,10 @@ end enum;
 define constant <socklen-t>  = <c-unsigned-int>; // 32 bits
 define constant <socklen-t*> = <c-unsigned-int*>;
 
-define c-struct <addrinfo>
-  slot ai-flags     :: <c-int>;
-  slot ai-family    :: <c-int>;
-  slot ai-socktype  :: <c-int>;
-  slot ai-protocol  :: <c-int>;
-  constant slot ai-addrlen   :: <socklen-t>;
-  constant slot ai-canonname :: <c-char*>;
-  constant slot ai-addr      :: <sockaddr*>;
-  constant slot ai-next      :: <addrinfo*>;
-  pointer-type-name: <addrinfo*>;
-end c-struct;
+define constant <in-port-t> = <c-unsigned-short>;
 
-ignore(ai-flags, ai-addrlen);
-
-define c-pointer-type <addrinfo**> => <addrinfo*>;
+// <addrinfo> and <addrinfo**> are defined in the platform-specific files because the
+// order of the ai_addr and ai_canonname members differs.
 
 define c-function c-getaddrinfo
   c-name: "getaddrinfo";
@@ -123,25 +105,10 @@ define c-function c-close
   result status :: <c-int>;     // 0 = success
 end c-function;
 
-define c-struct <sockaddr>
-  constant slot sa-len    :: <c-unsigned-char>;
-  constant slot sa-family :: <c-unsigned-char>;
-  array    slot sa-data   :: <c-char>, length: 14;
-  pointer-type-name: <sockaddr*>;
-end c-struct;
-
-ignore(sa-len, sa-data, sa-data-setter);
-
-define constant $sun-path-size = 104;
-
-define c-struct <sockaddr-un>
-        slot sun-len    :: <c-unsigned-char>;
-        slot sun-family :: <c-unsigned-char>;
-  array slot %sun-path   :: <c-char>, length: $sun-path-size;
-  pointer-type-name: <sockaddr-un*>;
-end c-struct;
-
-ignore(<sockaddr-un>, sun-len, sun-family, sun-family-setter, sun-path, sun-len-setter);
+// <sockaddr>, <sockaddr-un>, <sockaddr-storage>, <sockaddr-in>, and <sockaddr-in6> are
+// defined in the platform-specific files because BSD-derived systems have a length
+// byte at the start of each struct and an 8-bit sa_family_t, while Linux has no length
+// byte and a 16-bit sa_family_t.
 
 // TODO: use copy-bytes!, which I noticed after writing this.
 define function sun-path (sun :: <sockaddr-un*>) => (path :: <string>)
@@ -174,53 +141,6 @@ define function sun-path-setter
   end;
   path
 end function;
-
-/*
-struct sockaddr_storage {
-	__uint8_t       ss_len;         /* address length */
-	sa_family_t     ss_family;      /* [XSI] address family */
-	char                    __ss_pad1[_SS_PAD1SIZE];
-	__int64_t       __ss_align;     /* force structure storage alignment */
-	char                    __ss_pad2[_SS_PAD2SIZE];
-};
-*/
-define c-struct <sockaddr-storage>
-        slot ss-len    :: <c-unsigned-char>; // __uint8_t
-        slot ss-family :: <c-unsigned-char>; // sa_family_t
-  array slot ss-pad1   :: <c-char>, length: 112;
-  pointer-type-name: <sockaddr-storage*>;
-end c-struct;
-
-ignore(ss-len, ss-family, ss-pad1, ss-len-setter, ss-family-setter, ss-pad1-setter);
-
-define constant <in-port-t> = <c-unsigned-short>;
-
-// The C IPv4 address structure.
-define c-struct <sockaddr-in>
-        slot sin-len    :: <c-unsigned-char>;
-        slot sin-family :: <c-unsigned-char>;
-        slot sin-port   :: <in-port-t>;
-        slot sin-addr   :: <c-unsigned-int>, address-getter: sin-addr*; // 32 bits
-  array slot sin-zero   :: <c-char>, length: 8;
-  pointer-type-name: <sockaddr-in*>;
-end c-struct;
-
-ignore(sin-family, sin-family-setter, sin-addr, sin-len, sin-zero, sin-addr-setter, sin-len-setter, sin-zero-setter);
-
-// The C IPv6 address structure.
-define c-struct <sockaddr-in6>
-        slot sin6-len      :: <c-unsigned-char>;
-        slot sin6-family   :: <c-unsigned-char>;
-        slot sin6-port     :: <in-port-t>;
-        slot sin6-flowinfo :: <c-unsigned-int>; // 32 bits
-  array slot sin6-addr     :: <c-char>, length: 16, address-getter: sin6-addr*;
-        slot sin6-scope-id :: <c-unsigned-int>;
-  pointer-type-name: <sockaddr-in6*>;
-end c-struct;
-
-ignore(sin6-len, sin6-family, sin6-port, sin6-flowinfo, sin6-addr, sin6-scope-id,
-       sin6-len-setter, sin6-family-setter, sin6-port-setter, sin6-flowinfo-setter,
-       sin6-addr-setter, sin6-scope-id-setter);
 
 define c-function c-bind
   c-name: "bind";
@@ -341,10 +261,5 @@ end c-function;
 // TODO: unignore
 ignore(c-h-errno, c-clear-h-errno);
 
-define c-function c-strerror-r
-  c-name: "strerror_r";
-  parameter errnum :: <c-int>;
-  parameter strerrbuf :: <c-string>;
-  parameter buflen :: <c-size-t>;
-  result status :: <c-int>;
-end c-function;
+// c-strerror-r is defined in the platform-specific files because glibc's strerror_r is
+// the GNU variant, which returns a char*.
