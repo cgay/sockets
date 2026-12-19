@@ -70,7 +70,7 @@ define method make
 end method;
 
 define method receive-bytes
-    (sock :: <mock-socket>, #key count)
+    (sock :: <mock-socket>, #key count, buffer)
  => (nbytes :: <uint>, peer-address == #f, peer-port == #f)
   count & error("<mock-socket> does not yet support the count: option to receive-bytes");
   let buf = sock.socket-input-buffer;

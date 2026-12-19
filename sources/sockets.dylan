@@ -87,9 +87,12 @@ end method;
 // data, otherwise requests are made until `count` bytes have been received or the socket
 // is closed.
 //
+// `sock` may also be a socket descriptor, in which case the `buffer:` keyword argument
+// (a `<socket-buffer>`) is required and data is read into it instead.
+//
 // Signals an instance of `<socket-error>` if a system call fails.
 define open generic receive-bytes
-    (sock :: <socket>, #key count)
+    (sock :: <socket-designator>, #key count, buffer)
  => (nbytes :: <uint>, peer-address :: <socket-address?>, peer-port :: <port?>);
 
 define constant <byte?> = false-or(<byte>);

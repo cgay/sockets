@@ -34,13 +34,15 @@ define function main ()
   let hostport = host-port-string(peer-addr, peer-port);
   format-out("Connection accepted from %s.\n", hostport);
   force-out();
+  // A raw socket descriptor has no buffer of its own, so we supply one to receive-bytes.
+  let buf = make(<socket-buffer>);
   iterate loop ()
-    let nbytes = receive-bytes(peer-fd);
+    let nbytes = receive-bytes(peer-fd, buffer: buf);
     if (nbytes > 0)
       format-out("Echoing %d bytes to %s.\n", nbytes, hostport);
       force-out();
-      let buf = peer-fd.socket-input-buffer;
       send-bytes(peer-fd, buf.buffer-data, start: buf.buffer-bpos, end: buf.buffer-epos);
+      buf.buffer-bpos := buf.buffer-epos; // consume the data we echoed
       loop();
     end;
   end;

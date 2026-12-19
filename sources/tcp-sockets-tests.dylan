@@ -78,6 +78,26 @@ define test test-tcp-receive-bytes-count ()
   end);
 end test;
 
+define test test-tcp-receive-bytes-descriptor ()
+  call-with-tcp-pair("127.0.0.1", method (client, peer, close-client)
+    let fd = peer.socket-descriptor;
+    assert-signals(<socket-error>, receive-bytes(fd),
+                   "a descriptor requires a buffer: argument");
+    assert-signals(<socket-error>, receive-bytes(peer, buffer: make(<socket-buffer>)),
+                   "a <socket> rejects a buffer: argument");
+    let nbytes = 10000;
+    let data = make(<byte-string>, size: nbytes, fill: 'x');
+    send-bytes(client, data);
+    let buf = make(<socket-buffer>);
+    assert-equal(nbytes, receive-bytes(fd, buffer: buf, count: nbytes));
+    assert-equal(nbytes, buf.buffer-epos - buf.buffer-bpos);
+    assert-equal(0, peer.socket-input-buffer.buffer-epos,
+                 "the socket's own buffer is not used");
+    close-client();
+    assert-equal(0, receive-bytes(fd, buffer: buf), "0 at end of input");
+  end);
+end test;
+
 define test test-tcp-receive-byte ()
   call-with-tcp-pair("127.0.0.1", method (client, peer, close-client)
     send-bytes(client, "ab");

@@ -318,13 +318,26 @@ end method;
 // This method applies for TCP and UNIX sockets but has an override for UDP sockets to
 // handle `peer-address` and `peer-port`.
 define method receive-bytes
-    (sock :: <socket>, #key count :: <uint?>)
+    (sock :: <socket>, #key count :: <uint?>, buffer)
  => (nbytes :: <uint>, peer-address == #f, peer-port == #f)
-  let buf :: <socket-buffer> = sock.socket-input-buffer;
+  if (buffer)
+    socket-error("the buffer: argument to receive-bytes may only be used with a socket"
+                   " descriptor; a <socket> always uses its own input buffer");
+  end;
+  receive-bytes(sock.socket-descriptor, count: count, buffer: sock.socket-input-buffer)
+end method;
+
+// Low-level version for socket descriptors, which have no buffer of their own, so the
+// caller must pass one.
+define method receive-bytes
+    (sock-fd :: <uint>, #key count :: <uint?>, buffer :: false-or(<socket-buffer>))
+ => (nbytes :: <uint>, peer-address == #f, peer-port == #f)
+  let buf :: <socket-buffer>
+    = buffer | socket-error("receive-bytes requires a buffer: argument when called"
+                              " with a socket descriptor");
   // Make room for all `count` bytes up front (or at least one byte) so that we don't
   // repeatedly slide or grow the buffer inside the loop.
   buffer-ensure-space(buf, count: count);
-  let sock-fd :: <uint> = sock.socket-descriptor;
   let flags = 0;                // TODO
   iterate loop (got :: <uint> = 0)
     if (got > 0 & (~count | got >= count))
@@ -366,8 +379,12 @@ end method;
 // If the datagram is larger than the free space in the buffer the excess is discarded by
 // the OS, so `count` may be used to request a minimum amount of free space.
 define method receive-bytes
-    (sock :: <udp-server-socket>, #key count :: <uint?>)
+    (sock :: <udp-server-socket>, #key count :: <uint?>, buffer)
  => (nbytes :: <uint>, peer-addr :: <socket-address>, peer-port :: <port>)
+  if (buffer)
+    socket-error("the buffer: argument to receive-bytes may only be used with a socket"
+                   " descriptor; a <socket> always uses its own input buffer");
+  end;
   let buf :: <socket-buffer> = sock.socket-input-buffer;
   buffer-ensure-space(buf, count: count);
   let flags = 0;                // TODO
