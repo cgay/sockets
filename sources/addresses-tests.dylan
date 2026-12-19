@@ -22,3 +22,14 @@ define test test-resolve-address ()
   let strings = map(address-string, addrs);
   assert-true(member?("127.0.0.1", strings, test: \=));
 end test;
+
+define test test-unix-address ()
+  let path = "/tmp/some.sock";
+  let addr = make(<socket-address>, string: path);
+  assert-instance?(<unix-address>, addr);
+  assert-equal(path, addr.address-string);
+  assert-equal("[/tmp/some.sock]", host-port-string(addr, 0));
+  assert-equal(path, as(<unix-address>, path).address-string);
+  assert-true(address-equal?(addr, make(<unix-address>, string: path)));
+
+end test;

@@ -259,7 +259,7 @@ define function posix-accept
           // For UNIX sockets there is no peer info so we make a fake address, which
           // should never be used other than for display (e.g. logging).
           values(peer-fd,
-                 make(<unix-address>, string: "[unix]"),
+                 make(<unix-address>, string: "unix"),
                  0);
         $af-inet =>
           let sin = pointer-cast(<sockaddr-in*>, storage);
@@ -457,11 +457,13 @@ define not-inline function initialize-sockaddr-storage
   set-sockaddr-length(storage, size-of(referenced-type(ptr-type)));
   storage.ss-family := family;
   let sockaddr = pointer-cast(ptr-type, storage);
-  if (port)
-    port-setter(c-htons(port), sockaddr);
+  // Decide based on the address type, not on `port`, because callers commonly pass a
+  // port of 0 for unix addresses (e.g. a defaulted command-line argument).
+  if (port-setter)
+    port-setter(c-htons(port | 0), sockaddr);
     inet-pton(addr, pointer-cast(<c-char*>, sockaddr.addr*));
   else
-    sockaddr.sun-path := addr.address-path;
+    sockaddr.sun-path := addr.address-string; // unix addresses have no port
   end;
 end function;
 

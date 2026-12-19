@@ -24,7 +24,6 @@ define module socket-shared
       address-equal?,
       wildcard-address?,
       <unix-address>,
-        address-path,
       <ip-address>,
         <ipv4-address>,
         <ipv6-address>,

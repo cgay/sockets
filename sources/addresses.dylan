@@ -3,7 +3,6 @@ Module: sockets-impl
 
 define generic address-string    (addr :: <socket-address>) => (string :: <string>);
 define generic address-zone      (addr :: <ipv6-address>)   => (zone   :: false-or(<string>));
-define generic address-path      (addr :: <unix-address>)   => (path   :: <string>);
 define generic host-name         (host :: <host>)           => (name   :: <string>);
 define generic host-addresses    (host :: <host>)           => (addrs  :: <sequence>);
 define generic wildcard-address? (addr :: <socket-address>) => (wildcard? :: <boolean>);
@@ -14,14 +13,15 @@ define generic address-equal?
 // Lookup a host name and return a sequence of its <socket-address>es.
 define generic resolve-host (name :: <string>) => (addresses :: <sequence>);
 
-define abstract class <socket-address> (<object>) end;
+define abstract class <socket-address> (<object>)
+  // The presentation address: e.g., "127.0.0.1", "::1", a host name, or a unix socket
+  // pathname.
+  constant slot address-string :: <string>, required-init-keyword: string:;
+end class;
 
 define constant <socket-address?> = false-or(<socket-address>);
 
-define abstract class <ip-address> (<socket-address>)
-  // The presentation address.
-  constant slot address-string :: <string>, required-init-keyword: string:;
-end class;
+define abstract class <ip-address> (<socket-address>) end;
 
 define class <ipv4-address> (<ip-address>) end;
 
@@ -30,29 +30,32 @@ define class <ipv6-address> (<ip-address>)
 end class;
 
 // TODO: When establishing connections try all addresses in turn until one works.
+// The host name is stored in the inherited address-string slot.
 define class <host> (<socket-address>)
-  constant slot host-name :: <string>,
-    required-init-keyword: name:;
   constant slot host-addresses :: <sequence>, // of <socket-address>
     required-init-keyword: addresses:;
 end class;
 
 define method make
-    (class == <host>, #rest initargs, #key name, addresses)
+    (class == <host>, #rest initargs, #key name, string, addresses)
  => (host :: <host>)
+  // Accept name: as a synonym for string:.
+  let name = name | string | socket-error("a name: argument is required");
   let addrs = addresses | resolve-host(name);
   // Convert strings to socket addresses if necessary.
-  apply(next-method, addresses: map(curry(as, <socket-address>), addrs), initargs)
+  apply(next-method, class,
+        string: name,
+        addresses: map(curry(as, <socket-address>), addrs),
+        initargs)
 end method;
 
-define method address-string (addr :: <host>) => (name :: <string>)
-  addr.host-name
+define inline method host-name (host :: <host>) => (name :: <string>)
+  host.address-string
 end method;
 
 // The Windows implementation will support this too, so it is oddly not UNIX specific.
-define class <unix-address> (<socket-address>)
-  constant slot address-path :: <string>, required-init-keyword: path:;
-end class;
+// The socket pathname is stored in the inherited address-string slot.
+define class <unix-address> (<socket-address>) end;
 
 // --------------------------------------------------------------------------------
 // Address instantiation
@@ -153,7 +156,7 @@ end method;
 
 define method host-port-string
     (addr :: <unix-address>, port :: <port>) => (string :: <string>)
-  concatenate("[", addr.address-path, "]") // there is no port
+  concatenate("[", addr.address-string, "]") // there is no port
 end method;
 
 // --------------------------------------------------------------------------------
@@ -205,7 +208,7 @@ define method address-equal?
   let equal? = iff($os-name == #"win32",
                    string-equal-ic?,
                    \=);
-  equal?(a1.address-path, a2.address-path)
+  equal?(a1.address-string, a2.address-string)
 end method;
 
 define method wildcard-address? (addr :: <socket-address>) => (wild? == #f)
