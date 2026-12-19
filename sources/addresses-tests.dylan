@@ -33,3 +33,15 @@ define test test-unix-address ()
   assert-true(address-equal?(addr, make(<unix-address>, string: path)));
 
 end test;
+
+define test test-host-address ()
+  let addr = make(<socket-address>, string: "localhost");
+  assert-instance?(<host>, addr);
+  assert-equal("localhost", addr.address-string);
+  assert-equal("localhost", addr.host-name);
+  assert-false(addr.host-addresses.empty?);
+  assert-true(every?(rcurry(instance?, <ip-address>), addr.host-addresses));
+  assert-equal("localhost", as(<socket-address>, "localhost").host-name);
+  assert-equal("localhost", make(<host>, name: "localhost").address-string);
+  assert-signals(<socket-error>, make(<host>, name: "nowhere", addresses: #[]));
+end test;

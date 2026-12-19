@@ -78,7 +78,7 @@ define macro with-sockaddr
       end }
  => { with-stack-structure (_storage :: <sockaddr-storage*>)
         clear-memory!(_storage, size-of(<sockaddr-storage>));
-        let _addr :: <socket-address> = ?addr;
+        let _addr :: <socket-address> = concrete-address(?addr);
         initialize-sockaddr-storage(_storage, _addr, ?port);
         let ?pointer-type-var = socket-address-info(_addr);
         let ?sockaddr-var = pointer-cast(?pointer-type-var, _storage);
@@ -96,6 +96,10 @@ end method;
 
 define method socket-address-info (addr :: <ipv6-address>)
   values(<sockaddr-in6*>, $af-inet6, sin6-addr*, sin6-port, sin6-port-setter)
+end method;
+
+define method socket-address-info (host :: <host>)
+  socket-address-info(concrete-address(host))
 end method;
 
 define method socket-address-info (addr :: <unix-address>)

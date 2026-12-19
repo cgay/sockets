@@ -42,6 +42,9 @@ define method make
   // Accept name: as a synonym for string:.
   let name = name | string | socket-error("a name: argument is required");
   let addrs = addresses | resolve-host(name);
+  if (addrs.empty?)
+    socket-error("host %= has no addresses", name);
+  end;
   // Convert strings to socket addresses if necessary.
   apply(next-method, class,
         string: name,
@@ -51,6 +54,20 @@ end method;
 
 define inline method host-name (host :: <host>) => (name :: <string>)
   host.address-string
+end method;
+
+// Return the address to use when binding or connecting to `addr`. For a <host> this is
+// its first address; make(<host>) guarantees there is at least one.
+// TODO: try each address in turn until one works.
+define generic concrete-address
+    (addr :: <socket-address>) => (addr :: <socket-address>);
+
+define method concrete-address (addr :: <socket-address>) => (addr :: <socket-address>)
+  addr
+end method;
+
+define method concrete-address (host :: <host>) => (addr :: <socket-address>)
+  host.host-addresses[0]
 end method;
 
 // The Windows implementation will support this too, so it is oddly not UNIX specific.
@@ -71,7 +88,10 @@ define method make
     every?(rcurry(member?, "0123456789."), string) =>
       apply(make, <ipv4-address>, initargs);
     otherwise =>
-      apply(make, <host>, addresses: list(string), initargs);
+      // Let make(<host>) resolve the name. (Passing addresses: list(string) here
+      // caused infinite recursion because each address string was converted back
+      // to a <host> via as(<socket-address>, string).)
+      apply(make, <host>, initargs);
   end
 end method;
 
