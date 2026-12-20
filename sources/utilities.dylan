@@ -1,7 +1,13 @@
 Module: sockets-impl
 
 
-define class <socket-error> (<simple-error>) end;
+// The superclass of all errors signalled by this library. When the error is caused by a
+// failed system call, socket-error-errno holds the C errno value; otherwise it is #f.
+// A few common errno values have their own subclasses, below.
+define class <socket-error> (<simple-error>)
+  constant slot socket-error-errno :: false-or(<integer>) = #f,
+    init-keyword: errno:;
+end class;
 
 define function socket-error (format-string :: <string>, #rest format-args)
   error(make(<socket-error>,
@@ -10,6 +16,30 @@ define function socket-error (format-string :: <string>, #rest format-args)
 end function;
 
 define class <invalid-ip-address> (<socket-error>) end;
+
+// EADDRINUSE, usually from bind when another socket already has the address and port.
+define class <address-in-use-error> (<socket-error>) end;
+
+// ECONNREFUSED: nothing is listening at the remote address.
+define class <connection-refused-error> (<socket-error>) end;
+
+// ECONNRESET or EPIPE: the peer closed or reset the connection.
+define class <connection-reset-error> (<socket-error>) end;
+
+// ETIMEDOUT, or EAGAIN/EWOULDBLOCK, which a blocking socket returns when a receive or
+// send timeout ($so-rcvtimeo or $so-sndtimeo) expires.
+define class <socket-timeout-error> (<socket-error>) end;
+
+// getaddrinfo failed. getaddrinfo reports errors with its own codes (EAI_*), not errno,
+// so the code is stored in address-lookup-error-status. socket-error-errno is set only
+// when the status is EAI_SYSTEM.
+define class <address-lookup-error> (<socket-error>)
+  constant slot address-lookup-error-status :: <integer>,
+    required-init-keyword: status:;
+end class;
+
+// EAI_NONAME or EAI_NODATA: the host name (or service name) is not known.
+define class <host-not-found-error> (<address-lookup-error>) end;
 
 define constant <bytes> = type-union(<byte-vector>, <byte-string>);
 

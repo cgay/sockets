@@ -119,3 +119,43 @@ define test test-crlf-only ()
     assert-true(nl2?);
   end);
 end test;
+
+define test test-address-in-use-error ()
+  let server1 = #f;
+  let server2 = #f;
+  block ()
+    server1 := make(<tcp-server-socket>, address: "127.0.0.1", port: 0);
+    let err = block ()
+                server2 := make(<tcp-server-socket>,
+                                address: "127.0.0.1", port: server1.socket-port);
+                #f
+              exception (err :: <socket-error>)
+                err
+              end;
+    assert-instance?(<address-in-use-error>, err);
+    assert-instance?(<integer>, err & err.socket-error-errno);
+  cleanup
+    server2 & close(server2);
+    server1 & close(server1);
+  end;
+end test;
+
+define test test-connection-refused-error ()
+  // Get a port that nothing is listening on by binding a server and closing it.
+  let server = make(<tcp-server-socket>, address: "127.0.0.1", port: 0);
+  let port = server.socket-port;
+  close(server);
+  let client = #f;
+  block ()
+    let err = block ()
+                client := make(<tcp-client-socket>, address: "127.0.0.1", port: port);
+                #f
+              exception (err :: <socket-error>)
+                err
+              end;
+    assert-instance?(<connection-refused-error>, err);
+    assert-instance?(<integer>, err & err.socket-error-errno);
+  cleanup
+    client & close(client);
+  end;
+end test;

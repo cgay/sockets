@@ -36,10 +36,25 @@ define function last-error () => (errno :: <integer>, message :: false-or(<strin
   end
 end function;
 
+// Choose the error class to signal for a given errno value.
+define function errno-error-class
+    (errno :: <integer>) => (class :: subclass(<socket-error>))
+  select (errno)
+    $eaddrinuse           => <address-in-use-error>;
+    $econnrefused         => <connection-refused-error>;
+    $econnreset, $epipe   => <connection-reset-error>;
+    $etimedout, $eagain   => <socket-timeout-error>;
+    otherwise             => <socket-error>;
+  end
+end function;
+
+// Signal an error for the current errno value. If class is not supplied it is chosen
+// based on errno.
 define function unix-socket-error
-    (class :: subclass(<socket-error>), syscall-name :: <string>)
+    (syscall-name :: <string>, #key class :: false-or(subclass(<socket-error>)))
   let (errno, message) = last-error();
-  error(make(class,
+  error(make(class | errno-error-class(errno),
+             errno: errno,
              format-string: concatenate(syscall-name, ": %s (error %d)"),
              format-arguments: list(message, errno)));
 end function;
@@ -51,7 +66,7 @@ define macro with-unix-socket-error
  => { c-clear-errno();
       let result = with-interrupt-repeat ?body end;
       if (-1 == result)
-        unix-socket-error(<socket-error>, ?syscall-name);
+        unix-socket-error(?syscall-name);
       else
         result
       end
@@ -234,7 +249,7 @@ define function inet-pton (src :: <ip-address>, dst :: <c-char*>) => ()
                  format-string: "inet_pton could not parse %= as an IPv4 or IPv6 address",
                  format-arguments: list(src.address-string)));
     otherwise =>
-      unix-socket-error(<invalid-ip-address>, "inet_pton");
+      unix-socket-error("inet_pton", class: <invalid-ip-address>);
   end;
 end function;
 
@@ -579,19 +594,28 @@ define method get-address-info
   end
 end method;
 
-// Signal a <socket-error> for a nonzero getaddrinfo return value. getaddrinfo doesn't
-// set errno (except for EAI_SYSTEM) so unix-socket-error isn't appropriate here.
+// Signal an <address-lookup-error> for a nonzero getaddrinfo return value. getaddrinfo
+// doesn't set errno (except for EAI_SYSTEM) so unix-socket-error isn't appropriate here.
 define function getaddrinfo-error
     (status :: <integer>, hostname :: false-or(<string>), servname :: false-or(<string>))
-  let message
+  let (errno, message)
     = if (status == $eai-system)
         let (errno, message) = last-error();
-        format-to-string("%s (error %d)", message | "unknown system error", errno)
+        values(errno,
+               format-to-string("%s (error %d)", message | "unknown system error", errno))
       else
-        ensure-dylan-string(c-gai-strerror(status))
+        values(#f, ensure-dylan-string(c-gai-strerror(status)))
       end;
-  socket-error("getaddrinfo failed for host %= service %=: %s (status %d)",
-               hostname, servname, message, status);
+  let class = if (status == $eai-noname | status == $eai-nodata)
+                <host-not-found-error>
+              else
+                <address-lookup-error>
+              end;
+  error(make(class,
+             status: status,
+             errno: errno,
+             format-string: "getaddrinfo failed for host %= service %=: %s (status %d)",
+             format-arguments: list(hostname, servname, message, status)));
 end function;
 
 define function addrinfo-port (info :: <addrinfo*>) => (port :: <port>)

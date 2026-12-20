@@ -49,7 +49,18 @@ define module socket-shared
     receive-line, receive-line-bounds, $crlf-only, $lf-only, $crlf-or-lf,
     receive-bytes,
     receive-byte,
-    send-bytes;
+    send-bytes,
+
+    // Errors
+    <socket-error>,
+      socket-error-errno,
+    <address-in-use-error>,
+    <connection-refused-error>,
+    <connection-reset-error>,
+    <socket-timeout-error>,
+    <address-lookup-error>,
+      address-lookup-error-status,
+    <host-not-found-error>;
 end module socket-shared;
 
 // Low-level POSIX socket interface. This provides a slightly higher-level API than
@@ -149,7 +160,6 @@ define module sockets
 
     accept,
 
-    <socket-error>,
     <invalid-ip-address>,
 
     // Socket options

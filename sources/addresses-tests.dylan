@@ -42,6 +42,18 @@ define test test-resolve-host-failure ()
               "message %= contains %=", message, $unresolvable-name);
 end test;
 
+define test test-resolve-host-not-found-error ()
+  let err = block ()
+              resolve-host($unresolvable-name);
+              #f
+            exception (err :: <address-lookup-error>)
+              err
+            end;
+  assert-instance?(<host-not-found-error>, err);
+  assert-instance?(<integer>, err & err.address-lookup-error-status);
+  assert-false(err & err.socket-error-errno, "getaddrinfo errors have no errno");
+end test;
+
 define test test-get-address-info-null-host ()
   // A #f hostname is passed to getaddrinfo as NULL, which means loopback.
   let infos = get-address-info(#f, "80");

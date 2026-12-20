@@ -11,8 +11,18 @@ define enum address-family ()
   $af-inet6  = 30 "AF_INET6";
 end enum;
 
-// getaddrinfo error code meaning "check errno" (netdb.h).
+// getaddrinfo error codes. EAI_SYSTEM means "check errno" (netdb.h).
 define constant $eai-system = 11;
+define constant $eai-noname = 8;
+define constant $eai-nodata = 7;
+
+// errno values (sys/errno.h). EWOULDBLOCK is the same as EAGAIN.
+define constant $eagain       = 35;
+define constant $epipe        = 32;
+define constant $eaddrinuse   = 48;
+define constant $econnreset   = 54;
+define constant $etimedout    = 60;
+define constant $econnrefused = 61;
 
 define constant $sun-path-size = 104;
 
