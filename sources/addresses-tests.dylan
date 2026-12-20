@@ -42,6 +42,15 @@ define test test-resolve-host-failure ()
               "message %= contains %=", message, $unresolvable-name);
 end test;
 
+define test test-get-address-info-null-host ()
+  // A #f hostname is passed to getaddrinfo as NULL, which means loopback.
+  let infos = get-address-info(#f, "80");
+  assert-false(infos.empty?);
+  let strings = map(compose(address-string, address-info-socket-address), infos);
+  assert-true(every?(rcurry(member?, #["127.0.0.1", "::1"], test: \=), strings),
+              "addresses %= are all loopback", strings);
+end test;
+
 define test test-unix-address ()
   let path = "/tmp/some.sock";
   let addr = make(<socket-address>, string: path);

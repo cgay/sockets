@@ -72,7 +72,8 @@ define module posix-sockets
     c-inet-pton, inet-pton,     // presentation to network
     c-htons,                    // host to network short
     c-ntohs,                    // network to host short
-    c-getaddrinfo,
+    c-getaddrinfo, get-address-info,
+    address-info-socket-address,
     c-gai-strerror,
     c-freeaddrinfo,
     c-accept, posix-accept,     // conflicts with accept:sockets. FIXME

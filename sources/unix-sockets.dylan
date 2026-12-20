@@ -506,6 +506,19 @@ end class;
 
 ignore(address-info-family, address-info-socket-type, address-info-protocol, address-info-canonical-name);
 
+define macro with-c-string-or-null
+    { with-c-string-or-null (?c-string:name = ?string:name) ?:body end }
+ => { local method doit (?c-string) ?body end;
+      if (?string)
+        with-c-string (?c-string = ?string)
+          doit(?c-string)
+        end
+      else
+        doit(null-pointer(<c-char*>))
+      end
+    }
+end macro;
+
 define method get-address-info
     (hostname :: false-or(<string>),
      servname :: false-or(<string>),
@@ -521,12 +534,15 @@ define method get-address-info
     hints.ai-protocol := protocol-hint;
     hints.ai-flags    := flags-hint;
     with-stack-structure (raw-infos :: <addrinfo**>)
-      let status = with-c-string (host = hostname | "")
-                     with-c-string (serv = servname | "")
-                       c-clear-errno();
-                       c-getaddrinfo(host, serv, hints, raw-infos)
-                     end
-                   end;
+      // A #f hostname or servname must be passed as NULL, not "". In particular a NULL
+      // hostname means the loopback address, or the wildcard address with AI_PASSIVE.
+      let status
+        = with-c-string-or-null (c-host = hostname)
+            with-c-string-or-null (c-serv = servname)
+              c-clear-errno();
+              c-getaddrinfo(c-host, c-serv, hints, raw-infos);
+            end;
+          end;
       if (status ~= 0)
         // raw-infos is not set on failure, so there's nothing to free.
         getaddrinfo-error(status, hostname, servname);
