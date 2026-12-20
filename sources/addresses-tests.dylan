@@ -23,6 +23,25 @@ define test test-resolve-address ()
   assert-true(member?("127.0.0.1", strings, test: \=));
 end test;
 
+// The .invalid TLD is reserved (RFC 6761) and is guaranteed never to resolve.
+define constant $unresolvable-name = "no-such-host.invalid";
+
+define test test-resolve-host-failure ()
+  assert-signals(<socket-error>, resolve-host($unresolvable-name));
+  assert-signals(<socket-error>, make(<host>, name: $unresolvable-name));
+  assert-signals(<socket-error>, as(<socket-address>, $unresolvable-name));
+  // The error message should say which name failed.
+  let message
+    = block ()
+        resolve-host($unresolvable-name);
+        #f
+      exception (err :: <socket-error>)
+        condition-to-string(err)
+      end;
+  assert-true(message & subsequence-position(message, $unresolvable-name),
+              "message %= contains %=", message, $unresolvable-name);
+end test;
+
 define test test-unix-address ()
   let path = "/tmp/some.sock";
   let addr = make(<socket-address>, string: path);

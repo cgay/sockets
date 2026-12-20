@@ -521,37 +521,62 @@ define method get-address-info
     hints.ai-protocol := protocol-hint;
     hints.ai-flags    := flags-hint;
     with-stack-structure (raw-infos :: <addrinfo**>)
-      let res = with-c-string (host = hostname | "")
-                  with-c-string (serv = servname | "")
-                    c-getaddrinfo(host, serv, hints, raw-infos)
-                  end;
-                end;
+      let status = with-c-string (host = hostname | "")
+                     with-c-string (serv = servname | "")
+                       c-clear-errno();
+                       c-getaddrinfo(host, serv, hints, raw-infos)
+                     end
+                   end;
+      if (status ~= 0)
+        // raw-infos is not set on failure, so there's nothing to free.
+        getaddrinfo-error(status, hostname, servname);
+      end;
       let infos = make(<stretchy-vector>);
-      let info :: <addrinfo*> = raw-infos[0];
-      while (~null-pointer?(info))
-        let family = info.ai-family;
-        let ip-addr
-          = pointer-cast(<c-char*>,
-                         select (family)
-                           $af-inet => sin-addr*(pointer-cast(<sockaddr-in*>, info.ai-addr));
-                           $af-inet6 => sin6-addr*(pointer-cast(<sockaddr-in6*>, info.ai-addr));
-                         end);
-        let address = make(<socket-address>,
-                            string: inet-ntop(family, ip-addr),
-                            port: addrinfo-port(info));
-        add!(infos, make(<address-info>,
-                         family: family,
-                         socket-type: info.ai-socktype,
-                         protocol: info.ai-protocol,
-                         socket-address: address,
-                         canonical-name: ensure-dylan-string(info.ai-canonname)));
-        info := info.ai-next;
-      end while;
-      c-freeaddrinfo(raw-infos[0]);
+      block ()
+        let info :: <addrinfo*> = raw-infos[0];
+        while (~null-pointer?(info))
+          let family = info.ai-family;
+          let addr*
+            = select (family)
+                $af-inet  => sin-addr*(pointer-cast(<sockaddr-in*>, info.ai-addr));
+                $af-inet6 => sin6-addr*(pointer-cast(<sockaddr-in6*>, info.ai-addr));
+                otherwise => #f;  // Not an IP address; skip it.
+              end;
+          if (addr*)
+            let address = make(<socket-address>,
+                               string: inet-ntop(family, pointer-cast(<c-char*>, addr*)),
+                               port: addrinfo-port(info));
+            add!(infos, make(<address-info>,
+                             family: family,
+                             socket-type: info.ai-socktype,
+                             protocol: info.ai-protocol,
+                             socket-address: address,
+                             canonical-name: ensure-dylan-string(info.ai-canonname)));
+          end;
+          info := info.ai-next;
+        end while;
+      cleanup
+        c-freeaddrinfo(raw-infos[0]);
+      end;
       infos
     end
   end
 end method;
+
+// Signal a <socket-error> for a nonzero getaddrinfo return value. getaddrinfo doesn't
+// set errno (except for EAI_SYSTEM) so unix-socket-error isn't appropriate here.
+define function getaddrinfo-error
+    (status :: <integer>, hostname :: false-or(<string>), servname :: false-or(<string>))
+  let message
+    = if (status == $eai-system)
+        let (errno, message) = last-error();
+        format-to-string("%s (error %d)", message | "unknown system error", errno)
+      else
+        ensure-dylan-string(c-gai-strerror(status))
+      end;
+  socket-error("getaddrinfo failed for host %= service %=: %s (status %d)",
+               hostname, servname, message, status);
+end function;
 
 define function addrinfo-port (info :: <addrinfo*>) => (port :: <port>)
   let sa = info.ai-addr;

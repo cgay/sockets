@@ -73,6 +73,7 @@ define module posix-sockets
     c-htons,                    // host to network short
     c-ntohs,                    // network to host short
     c-getaddrinfo,
+    c-gai-strerror,
     c-freeaddrinfo,
     c-accept, posix-accept,     // conflicts with accept:sockets. FIXME
     c-bind, bind,

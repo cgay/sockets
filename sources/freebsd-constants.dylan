@@ -12,6 +12,9 @@ define enum address-family ()
   $af-inet6  = 28 "AF_INET6";
 end enum;
 
+// getaddrinfo error code meaning "check errno" (netdb.h).
+define constant $eai-system = 11;
+
 define constant $sun-path-size = 104;
 
 define constant $c-sol-socket = #xffff;

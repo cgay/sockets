@@ -75,6 +75,13 @@ define c-function c-getaddrinfo
   result status :: <c-int>;     // 0 = success
 end c-function;
 
+// Returns a message describing a nonzero c-getaddrinfo return value.
+define c-function c-gai-strerror
+  c-name: "gai_strerror";
+  parameter errcode :: <c-int>;
+  result message :: <c-string>;
+end c-function;
+
 // Frees the entire linked list of addrinfos returned from c-getaddrinfo.
 define c-function c-freeaddrinfo
   c-name: "freeaddrinfo";
