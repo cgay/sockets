@@ -159,6 +159,7 @@ define module sockets
     socket-input-buffer,
 
     accept,
+    with-socket,
 
     <invalid-ip-address>,
 

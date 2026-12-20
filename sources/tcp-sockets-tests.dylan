@@ -159,3 +159,96 @@ define test test-connection-refused-error ()
     client & close(client);
   end;
 end test;
+
+// --------------------------------------------------------------------------------
+// Closing sockets
+
+// The OS gives out the lowest unused descriptor number, so a descriptor that was just
+// closed is reused by the next socket. These tests depend on that.
+
+define test test-close-twice ()
+  let sock1 = make(<tcp-server-socket>, address: "127.0.0.1", port: 0);
+  let fd = socket-descriptor(sock1, error?: #f);
+  close(sock1);
+  assert-false(socket-descriptor(sock1, error?: #f), "descriptor is #f after close");
+  let sock2 = #f;
+  block ()
+    sock2 := make(<tcp-server-socket>, address: "127.0.0.1", port: 0);
+    assert-equal(fd, socket-descriptor(sock2, error?: #f), "descriptor number was reused");
+    assert-no-errors(close(sock1), "closing a closed socket does nothing");
+    // If the second close had closed sock2's descriptor, getsockopt would fail with
+    // EBADF.
+    assert-no-errors(socket-option(sock2, $so-type),
+                     "the socket that reused the descriptor is still open");
+  cleanup
+    sock2 & close(sock2);
+  end;
+end test;
+
+define test test-use-after-close ()
+  call-with-tcp-pair("127.0.0.1", method (client, peer, close-client)
+    let sock = client;
+    close-client();
+    assert-signals(<socket-error>, send-bytes(sock, "x"));
+    assert-signals(<socket-error>, receive-bytes(sock));
+    assert-signals(<socket-error>, socket-option(sock, $so-type));
+    assert-signals(<socket-error>, socket-descriptor(sock));
+    assert-false(socket-descriptor(sock, error?: #f));
+  end);
+end test;
+
+define test test-failed-connect-closes-descriptor ()
+  // Get a port that nothing is listening on by binding a server and closing it.
+  let server = make(<tcp-server-socket>, address: "127.0.0.1", port: 0);
+  let port = server.socket-port;
+  close(server);
+  let fd = socket($af-inet, $sock-stream, $af-unspec);
+  c-close(fd);
+  assert-signals(<connection-refused-error>,
+                 make(<tcp-client-socket>, address: "127.0.0.1", port: port));
+  // If the failed make leaked its descriptor, the next socket gets a different number.
+  let fd2 = socket($af-inet, $sock-stream, $af-unspec);
+  c-close(fd2);
+  assert-equal(fd, fd2, "descriptor of the failed connection was closed");
+end test;
+
+define test test-with-socket ()
+  let saved = #f;
+  let port = with-socket (sock = make(<tcp-server-socket>,
+                                      address: "127.0.0.1", port: 0))
+               saved := sock;
+               assert-true(socket-descriptor(sock));
+               sock.socket-port
+             end;
+  assert-equal(saved.socket-port, port, "with-socket returns the body's value");
+  assert-false(socket-descriptor(saved, error?: #f), "socket closed on normal exit");
+
+  block ()
+    with-socket (sock = make(<tcp-server-socket>, address: "127.0.0.1", port: 0))
+      saved := sock;
+      error("oops");
+    end;
+  exception (<simple-error>)
+    #f
+  end;
+  assert-false(socket-descriptor(saved, error?: #f), "socket closed on error exit");
+end test;
+
+define test test-with-socket-multiple ()
+  let (saved-server, saved-client, saved-peer) = values(#f, #f, #f);
+  with-socket (server = make(<tcp-server-socket>, address: "127.0.0.1", port: 0),
+               client :: <tcp-client-socket>
+                 = make(<tcp-client-socket>,
+                        address: "127.0.0.1", port: server.socket-port),
+               peer = accept(server))
+    saved-server := server;
+    saved-client := client;
+    saved-peer := peer;
+    send-bytes(client, "hi\n");
+    assert-equal("hi", receive-line(peer));
+    close(client);              // closing early is fine
+  end;
+  assert-false(socket-descriptor(saved-server, error?: #f));
+  assert-false(socket-descriptor(saved-client, error?: #f));
+  assert-false(socket-descriptor(saved-peer, error?: #f));
+end test;

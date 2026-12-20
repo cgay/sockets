@@ -87,6 +87,22 @@ define macro with-interrupt-repeat
     }
 end macro;
 
+// Execute body; if it exits non-locally, close sock so that its descriptor isn't leaked.
+// For use in socket `initialize` methods: if initialization fails the caller never gets
+// the socket, so has no way to close it.
+define macro closing-socket-on-failure
+  { closing-socket-on-failure (?sock:expression) ?:body end }
+    => { let done? = #f;
+         block ()
+           ?body;
+           done? := #t;
+         cleanup
+           if (~done?)
+             close-quietly(?sock);
+           end;
+         end }
+end macro;
+
 define macro with-sockaddr
     { with-sockaddr (?sockaddr-var:name, ?pointer-type-var:name = ?addr:expression, ?port:expression)
         ?:body
@@ -147,15 +163,18 @@ define class <unix-tcp-server-socket> (<tcp-server-socket>) end;
 define method initialize
     (sock :: <unix-tcp-server-socket>, #key backlog :: <uint> = $somaxconn)
  => ()
-  unless (sock.socket-descriptor)
-    sock.socket-descriptor
-      := socket(sock.socket-address.address-family, $sock-stream, $af-unspec);
+  // Close the descriptor if anything below fails.
+  closing-socket-on-failure (sock)
+    unless (sock.%descriptor)
+      sock.%descriptor
+        := socket(sock.socket-address.address-family, $sock-stream, $af-unspec);
+    end;
+    bind(sock.%descriptor, sock.socket-address, sock.socket-port);
+    // Must call next-method after bind so that a port is assigned to the socket descriptor
+    // before initialize(<ip-socket-mixin>) tries to read it and store it in socket-port.
+    next-method();
+    listen(sock.%descriptor, backlog: backlog);
   end;
-  bind(sock.socket-descriptor, sock.socket-address, sock.socket-port);
-  // Must call next-method after bind so that a port is assigned to the socket descriptor
-  // before initialize(<ip-socket-mixin>) tries to read it and store it in socket-port.
-  next-method();
-  listen(sock.socket-descriptor, backlog: backlog);
 end method;
 
 define class <unix-tcp-client-socket> (<tcp-client-socket>) end;
@@ -163,15 +182,18 @@ define class <unix-tcp-client-socket> (<tcp-client-socket>) end;
 define method initialize
     (sock :: <unix-tcp-client-socket>, #key descriptor)
  => ()
-  // If a descriptor was provided (e.g., by `accept`) the socket is already connected.
-  let connect? = ~descriptor;
-  if (connect?)
-    sock.socket-descriptor
-      := socket(sock.socket-address.address-family, $sock-stream, $af-unspec);
-  end;
-  next-method();
-  if (connect?)
-    connect(sock.socket-descriptor, sock.socket-address, sock.socket-port);
+  // Close the descriptor if anything below fails.
+  closing-socket-on-failure (sock)
+    // If a descriptor was provided (e.g., by `accept`) the socket is already connected.
+    let connect? = ~descriptor;
+    if (connect?)
+      sock.%descriptor
+        := socket(sock.socket-address.address-family, $sock-stream, $af-unspec);
+    end;
+    next-method();
+    if (connect?)
+      connect(sock.%descriptor, sock.socket-address, sock.socket-port);
+    end;
   end;
 end method;
 
@@ -179,14 +201,17 @@ define class <unix-udp-server-socket> (<udp-server-socket>) end;
 
 define method initialize
     (sock :: <unix-udp-server-socket>, #key) => ()
-  unless (sock.socket-descriptor)
-    sock.socket-descriptor
-      := socket(sock.socket-address.address-family, $sock-dgram, $af-unspec);
+  // Close the descriptor if anything below fails.
+  closing-socket-on-failure (sock)
+    unless (sock.%descriptor)
+      sock.%descriptor
+        := socket(sock.socket-address.address-family, $sock-dgram, $af-unspec);
+    end;
+    bind(sock.%descriptor, sock.socket-address, sock.socket-port);
+    // Call next-method after bind so that a port is assigned to the socket descriptor
+    // before initialize(<ip-socket-mixin>) tries to update sock.socket-port.
+    next-method();
   end;
-  bind(sock.socket-descriptor, sock.socket-address, sock.socket-port);
-  // Call next-method after bind so that a port is assigned to the socket descriptor
-  // before initialize(<ip-socket-mixin>) tries to update sock.socket-port.
-  next-method();
 end method;
 
 define class <unix-udp-client-socket> (<udp-client-socket>) end;
@@ -194,12 +219,15 @@ define class <unix-udp-client-socket> (<udp-client-socket>) end;
 define method initialize
     (sock :: <unix-udp-client-socket>, #key descriptor)
  => ()
-  next-method();
-  unless (sock.socket-descriptor)
-    sock.socket-descriptor
-      := socket(sock.socket-address.address-family, $sock-dgram, $af-unspec);
+  // Close the descriptor if anything below fails.
+  closing-socket-on-failure (sock)
+    next-method();
+    unless (sock.%descriptor)
+      sock.%descriptor
+        := socket(sock.socket-address.address-family, $sock-dgram, $af-unspec);
+    end;
+    connect(sock.%descriptor, sock.socket-address, sock.socket-port);
   end;
-  connect(sock.socket-descriptor, sock.socket-address, sock.socket-port);
 end method;
 
 define constant $inet-addrstrlen :: <integer> = 16; // includes '\0'
@@ -302,7 +330,7 @@ end function;
 
 define method host-and-port
     (sock :: <socket>) => (addr :: <socket-address>, port :: <port?>)
-  host-and-port(sock.socket-descriptor)
+  host-and-port(socket-descriptor(sock))
 end method;
 
 define method host-and-port
@@ -343,7 +371,7 @@ define method receive-bytes
     socket-error("the buffer: argument to receive-bytes may only be used with a socket"
                    " descriptor; a <socket> always uses its own input buffer");
   end;
-  receive-bytes(sock.socket-descriptor, count: count, buffer: sock.socket-input-buffer)
+  receive-bytes(socket-descriptor(sock), count: count, buffer: sock.socket-input-buffer)
 end method;
 
 // Low-level version for socket descriptors, which have no buffer of their own, so the
@@ -404,6 +432,7 @@ define method receive-bytes
     socket-error("the buffer: argument to receive-bytes may only be used with a socket"
                    " descriptor; a <socket> always uses its own input buffer");
   end;
+  let fd = socket-descriptor(sock);
   let buf :: <socket-buffer> = sock.socket-input-buffer;
   buffer-ensure-space(buf, count: count);
   let flags = 0;                // TODO
@@ -420,7 +449,7 @@ define method receive-bytes
             let epos :: <uint> = buf.buffer-epos;
             let available :: <uint> = data.size - epos;
             with-object-byte-storage (address = data)
-              c-recvfrom(sock.socket-descriptor, u%+(address, epos), available, flags,
+              c-recvfrom(fd, u%+(address, epos), available, flags,
                          pointer-cast(<sockaddr*>, storage), sockaddr-len)
             end
           end;
@@ -648,13 +677,25 @@ end method;
 
 // Implements the <closable-object>:common-extensions:common-dylan protocol.  `abort?` is
 // handled by more specific socket classes, i.e., <tcp-client-socket>.
+//
+// Closing a socket that is already closed does nothing. This matters because the OS
+// reuses descriptor numbers: once a descriptor is closed the next socket or file opened,
+// possibly by another thread, may get the same number, and closing it a second time
+// would close that unrelated descriptor.
 define method close (sock :: <socket>, #key abort? :: <boolean>) => ()
-  with-unix-socket-error ("close")
-    // Not sure why posix_close isn't available on macOS, but posix_close(fd, 0) would
-    // avoid the need to use with-interrupt-repeat here.
-    with-interrupt-repeat
-      c-close(sock.socket-descriptor)
-    end
+  let fd = sock.%descriptor;
+  if (fd)
+    // Forget the descriptor before calling close so that it is never closed twice, even
+    // if close signals an error.
+    sock.%descriptor := #f;
+    // Don't retry if close is interrupted (EINTR). Linux, macOS and FreeBSD release the
+    // descriptor even then, so a retry could close a descriptor that another thread has
+    // just opened. (posix_close(fd, 0) would avoid the question, but isn't available on
+    // macOS.)
+    c-clear-errno();
+    if (c-close(fd) < 0 & c-errno() ~== $eintr)
+      unix-socket-error("close");
+    end;
   end;
 end method;
 

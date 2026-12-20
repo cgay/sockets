@@ -3,7 +3,6 @@ Synopsis: Platform-independent sockets APIs
 
 
 define generic socket-address    (sock :: <socket>)    => (address :: <socket-address>);
-define generic socket-descriptor (sock :: <socket>)    => (desc :: <uint?>);
 define generic socket-port (sock :: <ip-socket-mixin>) => (port :: <port>);
 
 // Given a socket class return the platform-specific implementation class.
@@ -17,8 +16,9 @@ define generic client-socket-class
 
 define open abstract class <socket> (<closable-object>)
   // The socket descriptor is usually #f until the `initialize` method has finished
-  // executing.
-  slot socket-descriptor :: <uint?> = #f,
+  // executing, and is #f again after the socket is closed. Use `socket-descriptor` to
+  // access it.
+  slot %descriptor :: <uint?> = #f,
     init-keyword: descriptor:;
   constant slot socket-address :: <socket-address>,
     required-init-keyword: address:;
@@ -32,6 +32,49 @@ define method make
         address: as(<socket-address>, address), // convert strings
         initargs)
 end method;
+
+// Return sock's descriptor. If sock has been closed (or is not yet initialized), signal
+// <socket-error>, or return #f if `error?` is false.
+define function socket-descriptor
+    (sock :: <socket>, #key error? :: <boolean> = #t) => (fd :: <uint?>)
+  sock.%descriptor
+    | (error? & socket-error("%= is closed", sock))
+end function;
+
+// Close sock without signalling an error. This is for cleaning up after an error has
+// already been signalled, when an error from close would hide the original one.
+define function close-quietly (sock :: <socket>) => ()
+  block ()
+    close(sock)
+  exception (<socket-error>)
+    #f
+  end;
+end function;
+
+// Bind a variable to a socket, execute a body, and close the socket when the body exits,
+// whether it returns normally or exits non-locally (for example, because an error was
+// signalled). More than one socket may be bound; they are closed in reverse order.
+//
+//   with-socket (client = make(<tcp-client-socket>, address: "example.com", port: 80))
+//     send-bytes(client, "GET / HTTP/1.0\r\n\r\n");
+//     receive-line(client)
+//   end
+//
+// The values of the body are returned. If the init expression signals an error there is
+// no socket to close. A socket that was closed in the body is not closed again.
+define macro with-socket
+  { with-socket () ?:body end }
+    => { ?body }
+  { with-socket (?var:variable = ?init:expression, ?more:*) ?:body end }
+    => { let sock = #f;
+         block ()
+           sock := ?init;
+           let ?var = sock;
+           with-socket (?more) ?body end
+         cleanup
+           sock & close(sock);
+         end }
+end macro;
 
 define abstract class <ip-socket-mixin> (<object>)
   slot socket-port :: <port>, required-init-keyword: port:;
@@ -74,7 +117,7 @@ define method send-bytes
     (sock :: <socket>, bytes :: <bytes>,
      #key start :: <uint> = 0, end: epos :: <uint> = bytes.size, address, port)
  => ()
-  send-bytes(sock.socket-descriptor, bytes,
+  send-bytes(socket-descriptor(sock), bytes,
              start: start, end: epos, address: address, port: port)
 end method;
 
@@ -233,11 +276,11 @@ define generic socket-option-setter
 
 define method socket-option
     (sock :: <socket>, option :: <socket-option>) => (value)
-  socket-option(sock.socket-descriptor, option)
+  socket-option(socket-descriptor(sock), option)
 end method;
 
 define method socket-option-setter
     (new-value, sock :: <socket>, option :: <socket-option>)
  => (new-value)
-  socket-option(sock.socket-descriptor, option) := new-value
+  socket-option(socket-descriptor(sock), option) := new-value
 end method;
