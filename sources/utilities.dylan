@@ -43,6 +43,13 @@ define class <host-not-found-error> (<address-lookup-error>) end;
 
 define constant <bytes> = type-union(<byte-vector>, <byte-string>);
 
+// A timeout in seconds, or #f to wait forever.
+define constant <timeout> = false-or(<real>);
+
+define constant <shutdown-direction> = one-of(#"input", #"output", #"both");
+
+define constant <socket-option-type> = one-of(#"int", #"timeval", #"linger");
+
 define constant <port>  = limited(<integer>, min: 0, max: #xffff);
 define constant <port?> = false-or(<port>);
 

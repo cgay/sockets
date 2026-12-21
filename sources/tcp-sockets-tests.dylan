@@ -252,3 +252,167 @@ define test test-with-socket-multiple ()
   assert-false(socket-descriptor(saved-client, error?: #f));
   assert-false(socket-descriptor(saved-peer, error?: #f));
 end test;
+
+// --------------------------------------------------------------------------------
+// Timeouts, waiting, and shutdown
+
+define test test-sockets-are-nonblocking ()
+  call-with-tcp-pair("127.0.0.1", method (client, peer, close-client)
+    assert-true(descriptor-nonblocking?(client.socket-descriptor), "client");
+    assert-true(descriptor-nonblocking?(peer.socket-descriptor), "accepted socket");
+  end);
+  with-socket (server = make(<tcp-server-socket>, address: "127.0.0.1", port: 0))
+    assert-true(descriptor-nonblocking?(server.socket-descriptor), "server");
+  end;
+end test;
+
+define test test-invalid-timeout ()
+  assert-signals(<socket-error>,
+                 make(<tcp-server-socket>, address: "127.0.0.1", port: 0, timeout: -1));
+  with-socket (server = make(<tcp-server-socket>, address: "127.0.0.1", port: 0))
+    assert-false(server.socket-timeout, "no timeout by default");
+    server.socket-timeout := 2.5;
+    assert-equal(2.5, server.socket-timeout);
+    assert-signals(<socket-error>, server.socket-timeout := -0.5);
+    assert-signals(<socket-error>, accept(server, timeout: -1));
+  end;
+end test;
+
+define test test-receive-timeout ()
+  call-with-tcp-pair("127.0.0.1", method (client, peer, close-client)
+    assert-signals(<socket-timeout-error>, receive-bytes(peer, timeout: 0.1),
+                   "timeout: argument");
+    assert-signals(<socket-timeout-error>, receive-bytes(peer, timeout: 0),
+                   "timeout: 0 doesn't wait");
+    peer.socket-timeout := 0.1;
+    assert-signals(<socket-timeout-error>, receive-bytes(peer), "socket's timeout");
+    assert-signals(<socket-timeout-error>, receive-byte(peer), "receive-byte");
+    assert-signals(<socket-timeout-error>, receive-line(peer), "receive-line");
+
+    // Part of a line arrives, and then nothing more.
+    send-bytes(client, "partial");
+    assert-signals(<socket-timeout-error>, receive-line(peer),
+                   "receive-line with an incomplete line");
+    send-bytes(client, " line\n");
+    assert-equal("partial line", receive-line(peer),
+                 "data received before a timeout is kept in the buffer");
+
+    // With count:, the timeout covers the whole call; data received so far is kept.
+    send-bytes(client, "abc");
+    assert-signals(<socket-timeout-error>, receive-bytes(peer, count: 10));
+    assert-equal("abc", buffered-string(peer));
+
+    // Data that is already available is received even with a timeout of 0.
+    send-bytes(client, "xyz");
+    assert-true(wait-for-socket(peer.socket-descriptor, timeout: 5));
+    assert-equal(3, receive-bytes(peer, timeout: 0));
+    assert-equal("abcxyz", buffered-string(peer));
+  end);
+end test;
+
+define test test-receive-timeout-blocking-descriptor ()
+  // The low-level API honors a timeout even if the descriptor is in blocking mode.
+  call-with-tcp-pair("127.0.0.1", method (client, peer, close-client)
+    let fd = peer.socket-descriptor;
+    descriptor-nonblocking?(fd) := #f;
+    assert-false(descriptor-nonblocking?(fd));
+    let buf = make(<socket-buffer>);
+    assert-signals(<socket-timeout-error>,
+                   receive-bytes(fd, buffer: buf, timeout: 0.1));
+    send-bytes(client, "hi");
+    assert-equal(2, receive-bytes(fd, buffer: buf, timeout: 5));
+  end);
+end test;
+
+define test test-accept-timeout ()
+  with-socket (server = make(<tcp-server-socket>, address: "127.0.0.1", port: 0))
+    assert-signals(<socket-timeout-error>, accept(server, timeout: 0.1));
+    server.socket-timeout := 0;
+    assert-signals(<socket-timeout-error>, accept(server), "socket's timeout");
+    with-socket (client = make(<tcp-client-socket>,
+                               address: "127.0.0.1", port: server.socket-port),
+                 peer = accept(server, timeout: 5))
+      assert-false(peer.socket-timeout, "accepted socket doesn't inherit the timeout");
+    end;
+  end;
+end test;
+
+define test test-connect-timeout ()
+  // Fill the server's listen queue without accepting. On Linux, once the queue is full
+  // new connection attempts are ignored rather than refused, so connect waits.
+  with-socket (server = make(<tcp-server-socket>,
+                             address: "127.0.0.1", port: 0, backlog: 1))
+    let clients = make(<stretchy-vector>);
+    block ()
+      let timed-out?
+        = block (return)
+            for (i from 0 below 100)
+              add!(clients, make(<tcp-client-socket>,
+                                 address: "127.0.0.1", port: server.socket-port,
+                                 timeout: 0.2));
+            end;
+            #f
+          exception (<socket-timeout-error>)
+            #t
+          end;
+      assert-true(timed-out?, "connect timed out with a full listen queue");
+      assert-true(clients.size > 0, "some connections succeeded before the timeout");
+    cleanup
+      do(close, clients);
+    end;
+  end;
+end test;
+
+define test test-send-timeout ()
+  call-with-tcp-pair("127.0.0.1", method (client, peer, close-client)
+    // The peer never reads, so once the socket buffers fill send can't make progress.
+    socket-option(client, $so-sndbuf) := 4096;
+    socket-option(peer, $so-rcvbuf) := 4096;
+    let data = make(<byte-string>, size: 10_000_000, fill: 'x');
+    assert-signals(<socket-timeout-error>, send-bytes(client, data, timeout: 0.2));
+    client.socket-timeout := 0.1;
+    assert-signals(<socket-timeout-error>, send-bytes(client, data), "socket's timeout");
+  end);
+end test;
+
+define test test-wait-for-socket ()
+  call-with-tcp-pair("127.0.0.1", method (client, peer, close-client)
+    let (input?, output?) = wait-for-socket(peer, timeout: 0);
+    assert-false(input?, "nothing to read");
+    assert-false(output?, "output not requested");
+    let (input?, output?) = wait-for-socket(peer, input?: #t, output?: #t, timeout: 0);
+    assert-false(input?, "still nothing to read");
+    assert-true(output?, "can write");
+    assert-false(wait-for-socket(peer, timeout: 0.1), "waits for the timeout");
+    assert-signals(<socket-error>, wait-for-socket(peer, input?: #f));
+
+    send-bytes(client, "ab");
+    assert-true(wait-for-socket(peer, timeout: 5), "data arrived");
+    assert-equal(as(<integer>, 'a'), receive-byte(peer));
+    // "b" is now in peer's input buffer, so peer is ready even though there is
+    // nothing more to receive from the OS.
+    assert-false(wait-for-socket(peer.socket-descriptor, timeout: 0),
+                 "descriptor has no more data");
+    assert-true(wait-for-socket(peer, timeout: 0), "buffered data counts as ready");
+    assert-equal(as(<integer>, 'b'), receive-byte(peer));
+
+    close-client();
+    assert-true(wait-for-socket(peer, timeout: 5), "end of input counts as ready");
+    assert-equal(0, receive-bytes(peer, timeout: 0));
+  end);
+end test;
+
+define test test-shutdown ()
+  call-with-tcp-pair("127.0.0.1", method (client, peer, close-client)
+    send-bytes(client, "request");
+    shutdown(client, #"output");
+    assert-equal("request", receive-line(peer), "data sent before shutdown arrives");
+    assert-equal(0, receive-bytes(peer, timeout: 5), "then end of input");
+    // The other direction still works.
+    send-bytes(peer, "response");
+    shutdown(peer, #"both");
+    assert-equal("response", receive-line(client, timeout: 5));
+    assert-signals(<socket-error>, send-bytes(client, "more"),
+                   "can't send after shutting down output");
+  end);
+end test;

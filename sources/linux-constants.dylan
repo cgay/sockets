@@ -20,6 +20,7 @@ define constant $eai-nodata = -5;
 // errno values (asm-generic/errno-base.h and asm-generic/errno.h). EWOULDBLOCK is the same as EAGAIN.
 define constant $eagain       = 11;
 define constant $epipe        = 32;
+define constant $einprogress  = 115;
 define constant $eaddrinuse   = 98;
 define constant $econnreset   = 104;
 define constant $etimedout    = 110;

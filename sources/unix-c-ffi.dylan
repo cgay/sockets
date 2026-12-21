@@ -241,6 +241,96 @@ define c-function c-getsockname
   result status :: <c-int>;
 end c-function;
 
+define c-function c-shutdown
+  c-name: "shutdown";
+  parameter socket :: <c-int>;
+  parameter how    :: <c-int>;
+  result status :: <c-int>;     // 0 = success, -1 = error
+end c-function;
+
+// Values for the `how` argument to c-shutdown. The same on Linux, Darwin, and FreeBSD.
+define enum shutdown-how ()
+  $shut-rd   = 0 "SHUT_RD";
+  $shut-wr   = 1 "SHUT_WR";
+  $shut-rdwr = 2 "SHUT_RDWR";
+end enum;
+
+// struct linger has the same layout on Linux, Darwin, and FreeBSD.
+define c-struct <linger>
+  slot linger-onoff  :: <c-int>;
+  slot linger-linger :: <c-int>;
+  pointer-type-name: <linger*>;
+end c-struct;
+
+// --------------------------------------------------------------------------------
+// poll
+
+// struct pollfd has the same layout on Linux, Darwin, and FreeBSD. nfds_t does not, so
+// <nfds-t> is defined in the platform-specific files.
+define c-struct <pollfd>
+  slot pollfd-fd      :: <c-int>;
+  slot pollfd-events  :: <c-signed-short>;
+  slot pollfd-revents :: <c-signed-short>;
+  pointer-type-name: <pollfd*>;
+end c-struct;
+
+// Event bits for pollfd-events and pollfd-revents. The same on Linux, Darwin, and
+// FreeBSD.
+define constant $pollin   = #x01;
+define constant $pollpri  = #x02;
+define constant $pollout  = #x04;
+define constant $pollerr  = #x08;   // revents only
+define constant $pollhup  = #x10;   // revents only
+define constant $pollnval = #x20;   // revents only
+
+define c-function c-poll
+  c-name: "poll";
+  parameter fds     :: <pollfd*>;
+  parameter nfds    :: <nfds-t>;
+  parameter timeout :: <c-int>;   // milliseconds; -1 = wait forever
+  result count :: <c-int>;        // number of ready fds, 0 = timed out, -1 = error
+end c-function;
+
+// --------------------------------------------------------------------------------
+// Helpers in unix-helpers.c
+
+// Returns 1 if fd is non-blocking, 0 if not, -1 on error.
+define c-function c-get-nonblocking
+  c-name: "sockets_get_nonblocking";
+  parameter fd :: <c-int>;
+  result status :: <c-int>;
+end c-function;
+
+define c-function c-set-nonblocking
+  c-name: "sockets_set_nonblocking";
+  parameter fd :: <c-int>;
+  parameter nonblocking :: <c-int>;
+  result status :: <c-int>;     // 0 = success, -1 = error
+end c-function;
+
+define c-function c-monotonic-milliseconds
+  c-name: "sockets_monotonic_milliseconds";
+  result milliseconds :: <c-signed-long>;
+end c-function;
+
+define c-function c-get-timeval-option
+  c-name: "sockets_get_timeval_option";
+  parameter fd           :: <c-int>;
+  parameter level        :: <c-int>;
+  parameter option-name  :: <c-int>;
+  parameter microseconds :: <c-signed-long*>;
+  result status :: <c-int>;
+end c-function;
+
+define c-function c-set-timeval-option
+  c-name: "sockets_set_timeval_option";
+  parameter fd           :: <c-int>;
+  parameter level        :: <c-int>;
+  parameter option-name  :: <c-int>;
+  parameter microseconds :: <c-signed-long>;
+  result status :: <c-int>;
+end c-function;
+
 // --------------------------------------------------------------------------------
 // Error interfaces
 

@@ -51,6 +51,11 @@ define module socket-shared
     receive-byte,
     send-bytes,
 
+    // Waiting and timeouts
+    <timeout>,
+    wait-for-socket,
+    shutdown,
+
     // Errors
     <socket-error>,
       socket-error-errno,
@@ -96,6 +101,11 @@ define module posix-sockets
     c-recv,
     c-send,
     c-getsockopt, c-setsockopt,
+    c-shutdown, $shut-rd, $shut-wr, $shut-rdwr,
+    c-poll, <pollfd>, <pollfd*>, pollfd-fd, pollfd-events, pollfd-revents,
+      pollfd-fd-setter, pollfd-events-setter, pollfd-revents-setter,
+      $pollin, $pollpri, $pollout, $pollerr, $pollhup, $pollnval,
+    descriptor-nonblocking?, descriptor-nonblocking?-setter,
     c-errno,
     c-clear-errno,
     c-h-errno,
@@ -106,20 +116,17 @@ define module posix-sockets
 
 /* Unimplemented POSIX calls:
     accept4()
-    fcntl()
     freeaddrinfo()
     getaddrinfo()
     getnameinfo()
     getpeername()
     getsockname()
-    poll()
     ppoll()
     pselect()
     read()
     recvmsg()
     select()
     sendmsg()
-    shutdown()
     sockatmark()
     socketpair()
     write()
@@ -156,6 +163,7 @@ define module sockets
     socket-port,
     socket-descriptor,
     socket-option, socket-option-setter,
+    socket-timeout, socket-timeout-setter,
     socket-input-buffer,
 
     accept,

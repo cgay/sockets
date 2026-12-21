@@ -15,8 +15,9 @@ define enum errors ()
   $erange = 34 "ERANGE";
 end enum;
 
-define function last-error () => (errno :: <integer>, message :: false-or(<string>))
-  let errno = c-errno();
+define function last-error
+    (#key errno :: <integer> = c-errno())
+ => (errno :: <integer>, message :: false-or(<string>))
   if (errno == 0)
     errno
   else
@@ -48,11 +49,13 @@ define function errno-error-class
   end
 end function;
 
-// Signal an error for the current errno value. If class is not supplied it is chosen
-// based on errno.
+// Signal an error for the current errno value, or for `errno` if supplied. If class is
+// not supplied it is chosen based on errno.
 define function unix-socket-error
-    (syscall-name :: <string>, #key class :: false-or(subclass(<socket-error>)))
-  let (errno, message) = last-error();
+    (syscall-name :: <string>,
+     #key class :: false-or(subclass(<socket-error>)),
+          errno :: <integer> = c-errno())
+  let (errno, message) = last-error(errno: errno);
   error(make(class | errno-error-class(errno),
              errno: errno,
              format-string: concatenate(syscall-name, ": %s (error %d)"),
@@ -86,6 +89,213 @@ define macro with-interrupt-repeat
       end iterate
     }
 end macro;
+
+// --------------------------------------------------------------------------------
+// Waiting and timeouts
+//
+// Timeouts are implemented with poll rather than with the SO_RCVTIMEO and SO_SNDTIMEO
+// socket options because those don't apply to connect on all platforms, and because
+// poll lets a timeout be a deadline for a whole operation, such as sending a large
+// buffer, rather than a limit on each system call.
+//
+// The descriptors of <socket> objects are always in non-blocking mode so that a system
+// call never blocks after poll has said the descriptor is ready. (That can happen, for
+// example, when two threads accept on the same server socket, or when Linux discards a
+// UDP datagram with a bad checksum.) A blocking wait is a poll with no timeout.
+
+// Return the time, in milliseconds on the monotonic clock, when a timeout of `timeout`
+// seconds that starts now expires, or #f if there is no timeout.
+define function timeout-deadline (timeout :: <timeout>) => (deadline :: false-or(<integer>))
+  check-timeout(timeout);
+  if (timeout)
+    c-monotonic-milliseconds() + ceiling(timeout * 1000)
+  end
+end function;
+
+// The largest timeout poll accepts (INT_MAX milliseconds, about 24 days).
+define constant $max-poll-milliseconds = 2147483647;
+
+// Return the poll timeout for `deadline`: -1 (wait forever) if there is no deadline,
+// otherwise the number of milliseconds remaining, which is 0 if the deadline has passed.
+define function deadline-milliseconds
+    (deadline :: false-or(<integer>)) => (milliseconds :: <integer>)
+  if (deadline)
+    min(max(0, deadline - c-monotonic-milliseconds()), $max-poll-milliseconds)
+  else
+    -1
+  end
+end function;
+
+// Return the timeout, in seconds, that remains until `deadline`, for passing to a
+// function that takes a `timeout:` argument. Returns 0 if the deadline has passed (so
+// that data that is already available can still be received) or `timeout` (normally #f)
+// if there is no deadline.
+define function deadline-timeout
+    (deadline :: false-or(<integer>), timeout :: <timeout>) => (timeout :: <timeout>)
+  if (deadline)
+    deadline-milliseconds(deadline) / 1000.0d0
+  else
+    timeout
+  end
+end function;
+
+// Wait until `fd` is ready for one of `events` (a logior of $pollin and $pollout) or
+// until `deadline` passes. Returns the poll revents bits, which are 0 if the deadline
+// passed. $pollerr and $pollhup may be set even if they weren't requested; they mean
+// that the next operation on the descriptor will report an error or end of input
+// without blocking.
+define function poll-descriptor
+    (fd :: <integer>, events :: <integer>, deadline :: false-or(<integer>))
+ => (revents :: <integer>)
+  with-stack-structure (pfd :: <pollfd*>)
+    iterate loop ()
+      pfd.pollfd-fd := fd;
+      pfd.pollfd-events := events;
+      pfd.pollfd-revents := 0;
+      c-clear-errno();
+      let count = c-poll(pfd, 1, deadline-milliseconds(deadline));
+      case
+        count > 0 =>
+          let revents = logand(pfd.pollfd-revents, #xffff);
+          if (logand(revents, $pollnval) ~= 0)
+            socket-error("poll: descriptor %d is not open", fd);
+          end;
+          revents;
+        count == 0 =>
+          0;
+        c-errno() == $eintr =>
+          loop();
+        otherwise =>
+          unix-socket-error("poll");
+      end case
+    end iterate
+  end
+end function;
+
+define function socket-timeout-error
+    (operation :: <string>, timeout :: <timeout>)
+  error(make(<socket-timeout-error>,
+             format-string: "%s timed out after %s seconds",
+             format-arguments: list(operation, timeout)))
+end function;
+
+// Call `syscall`, a function that calls a socket system call that would block until
+// `fd` is ready for `events`, and return its result. If the call fails because it would
+// block, wait for the descriptor to become ready and call it again. If `deadline` is
+// supplied, signal <socket-timeout-error> if the descriptor isn't ready in time.
+// `syscall` must return a negative value and set errno when it fails. Any other failure
+// is signalled as a <socket-error>. EINTR is handled by retrying.
+//
+// When there is a deadline, poll is called before the system call, as well as when it
+// would block, so that the deadline is honored even if the descriptor is in blocking
+// mode. (Descriptors of <socket> objects never are, but a descriptor passed to the
+// low-level functions might be.)
+define function call-when-ready
+    (syscall-name :: <string>, fd :: <integer>, events :: <integer>,
+     deadline :: false-or(<integer>), timeout :: <timeout>, syscall :: <function>)
+ => (result :: <integer>)
+  local method wait ()
+          if (poll-descriptor(fd, events, deadline) == 0)
+            socket-timeout-error(syscall-name, timeout);
+          end;
+        end method;
+  if (deadline)
+    wait();
+  end;
+  iterate loop ()
+    c-clear-errno();
+    let result :: <integer> = syscall();
+    if (result >= 0)
+      result
+    else
+      let errno = c-errno();
+      case
+        errno == $eintr =>
+          loop();
+        // EWOULDBLOCK is the same as EAGAIN on all supported platforms.
+        errno == $eagain & (deadline | descriptor-nonblocking?(fd)) =>
+          wait();
+          loop();
+        otherwise =>
+          // Note that a blocking descriptor fails with EAGAIN when a timeout set with
+          // the SO_RCVTIMEO or SO_SNDTIMEO option expires, which is signalled as a
+          // <socket-timeout-error>.
+          unix-socket-error(syscall-name, errno: errno);
+      end case
+    end if
+  end iterate
+end function;
+
+// Return true if `fd` is in non-blocking mode.
+define function descriptor-nonblocking?
+    (fd :: <integer>) => (nonblocking? :: <boolean>)
+  let status = with-unix-socket-error ("fcntl")
+                 c-get-nonblocking(fd)
+               end;
+  status == 1
+end function;
+
+// Put `fd` in non-blocking mode if `nonblocking?` is true, otherwise in blocking mode.
+define function descriptor-nonblocking?-setter
+    (nonblocking? :: <boolean>, fd :: <integer>) => (nonblocking? :: <boolean>)
+  with-unix-socket-error ("fcntl")
+    c-set-nonblocking(fd, iff(nonblocking?, 1, 0))
+  end;
+  nonblocking?
+end function;
+
+define method wait-for-socket
+    (sock :: <socket>, #key input? :: <boolean> = #t, output? :: <boolean>,
+                            timeout :: <timeout>)
+ => (input-ready? :: <boolean>, output-ready? :: <boolean>)
+  if (input? & sock.socket-input-buffer.available-bytes > 0)
+    // Data that has already been received can be read without waiting. Check whether
+    // output is possible too, but don't wait for it.
+    let output-ready?
+      = if (output?)
+          let (_, ready?) = wait-for-socket(socket-descriptor(sock),
+                                            input?: #f, output?: #t, timeout: 0);
+          ready?
+        end;
+    values(#t, output-ready?)
+  else
+    wait-for-socket(socket-descriptor(sock),
+                    input?: input?, output?: output?, timeout: timeout)
+  end
+end method;
+
+define method wait-for-socket
+    (fd :: <uint>, #key input? :: <boolean> = #t, output? :: <boolean>,
+                        timeout :: <timeout>)
+ => (input-ready? :: <boolean>, output-ready? :: <boolean>)
+  if (~input? & ~output?)
+    socket-error("wait-for-socket: at least one of input? and output? must be true");
+  end;
+  let events = logior(iff(input?, $pollin, 0), iff(output?, $pollout, 0));
+  let revents = poll-descriptor(fd, events, timeout-deadline(timeout));
+  // An error or hangup means the next operation won't block, so report the descriptor
+  // ready for whatever was asked.
+  let error? = logand(revents, logior($pollerr, $pollhup)) ~= 0;
+  values(input? & (error? | logand(revents, $pollin) ~= 0),
+         output? & (error? | logand(revents, $pollout) ~= 0))
+end method;
+
+define method shutdown
+    (sock :: <socket>, direction :: <shutdown-direction>) => ()
+  shutdown(socket-descriptor(sock), direction)
+end method;
+
+define method shutdown
+    (fd :: <uint>, direction :: <shutdown-direction>) => ()
+  let how = select (direction)
+              #"input" => $shut-rd;
+              #"output" => $shut-wr;
+              #"both" => $shut-rdwr;
+            end;
+  with-unix-socket-error ("shutdown")
+    c-shutdown(fd, how)
+  end;
+end method;
 
 // Execute body; if it exits non-locally, close sock so that its descriptor isn't leaked.
 // For use in socket `initialize` methods: if initialization fails the caller never gets
@@ -169,6 +379,7 @@ define method initialize
       sock.%descriptor
         := socket(sock.socket-address.address-family, $sock-stream, $af-unspec);
     end;
+    descriptor-nonblocking?(sock.%descriptor) := #t;
     bind(sock.%descriptor, sock.socket-address, sock.socket-port);
     // Must call next-method after bind so that a port is assigned to the socket descriptor
     // before initialize(<ip-socket-mixin>) tries to read it and store it in socket-port.
@@ -190,9 +401,11 @@ define method initialize
       sock.%descriptor
         := socket(sock.socket-address.address-family, $sock-stream, $af-unspec);
     end;
+    descriptor-nonblocking?(sock.%descriptor) := #t;
     next-method();
     if (connect?)
-      connect(sock.%descriptor, sock.socket-address, sock.socket-port);
+      connect(sock.%descriptor, sock.socket-address, sock.socket-port,
+              timeout: sock.socket-timeout);
     end;
   end;
 end method;
@@ -207,6 +420,7 @@ define method initialize
       sock.%descriptor
         := socket(sock.socket-address.address-family, $sock-dgram, $af-unspec);
     end;
+    descriptor-nonblocking?(sock.%descriptor) := #t;
     bind(sock.%descriptor, sock.socket-address, sock.socket-port);
     // Call next-method after bind so that a port is assigned to the socket descriptor
     // before initialize(<ip-socket-mixin>) tries to update sock.socket-port.
@@ -226,6 +440,8 @@ define method initialize
       sock.%descriptor
         := socket(sock.socket-address.address-family, $sock-dgram, $af-unspec);
     end;
+    descriptor-nonblocking?(sock.%descriptor) := #t;
+    // Connecting a UDP socket only records the peer address, so it doesn't wait.
     connect(sock.%descriptor, sock.socket-address, sock.socket-port);
   end;
 end method;
@@ -290,17 +506,23 @@ define function bind
   end;
 end function;
 
+// Accept a connection on server socket `sock-fd`, waiting for one if necessary. If
+// `timeout` is not #f and no connection arrives within `timeout` seconds, signal
+// <socket-timeout-error>.
 define function posix-accept
-    (sock-fd :: <integer>)
+    (sock-fd :: <integer>, #key timeout :: <timeout>)
  => (peer-fd :: <integer>, peer-addr :: <socket-address>, peer-port :: <port>)
+  let deadline = timeout-deadline(timeout);
   with-stack-structure (storage :: <sockaddr-storage*>)
     clear-memory!(storage, size-of(<sockaddr-storage>));
     with-stack-structure (storage-size :: <c-int*>)
       pointer-value(storage-size) := size-of(<sockaddr-storage>);
       let peer-fd
-        = with-unix-socket-error ("accept")
-            c-accept(sock-fd, storage, storage-size)
-          end;
+        = call-when-ready("accept", sock-fd, $pollin, deadline, timeout,
+                          method ()
+                            pointer-value(storage-size) := size-of(<sockaddr-storage>);
+                            c-accept(sock-fd, storage, storage-size)
+                          end);
       select (storage.ss-family)
         $af-unix =>
           // For UNIX sockets there is no peer info so we make a fake address, which
@@ -365,19 +587,22 @@ end method;
 // This method applies for TCP and UNIX sockets but has an override for UDP sockets to
 // handle `peer-address` and `peer-port`.
 define method receive-bytes
-    (sock :: <socket>, #key count :: <uint?>, buffer)
+    (sock :: <socket>,
+     #key count :: <uint?>, buffer, timeout :: <timeout> = sock.socket-timeout)
  => (nbytes :: <uint>, peer-address == #f, peer-port == #f)
   if (buffer)
     socket-error("the buffer: argument to receive-bytes may only be used with a socket"
                    " descriptor; a <socket> always uses its own input buffer");
   end;
-  receive-bytes(socket-descriptor(sock), count: count, buffer: sock.socket-input-buffer)
+  receive-bytes(socket-descriptor(sock),
+                count: count, buffer: sock.socket-input-buffer, timeout: timeout)
 end method;
 
 // Low-level version for socket descriptors, which have no buffer of their own, so the
 // caller must pass one.
 define method receive-bytes
-    (sock-fd :: <uint>, #key count :: <uint?>, buffer :: false-or(<socket-buffer>))
+    (sock-fd :: <uint>,
+     #key count :: <uint?>, buffer :: false-or(<socket-buffer>), timeout :: <timeout>)
  => (nbytes :: <uint>, peer-address == #f, peer-port == #f)
   let buf :: <socket-buffer>
     = buffer | socket-error("receive-bytes requires a buffer: argument when called"
@@ -385,6 +610,7 @@ define method receive-bytes
   // Make room for all `count` bytes up front (or at least one byte) so that we don't
   // repeatedly slide or grow the buffer inside the loop.
   buffer-ensure-space(buf, count: count);
+  let deadline = timeout-deadline(timeout);
   let flags = 0;                // TODO
   iterate loop (got :: <uint> = 0)
     if (got > 0 & (~count | got >= count))
@@ -394,23 +620,25 @@ define method receive-bytes
         buffer-ensure-space(buf);
       end;
       let n :: <integer>
-        = with-unix-socket-error ("recv")
-            // Re-read the buffer state each time because buffer-ensure-space may have
-            // replaced the data vector or moved the data.
-            let data :: <byte-vector> = buf.buffer-data;
-            let epos :: <uint> = buf.buffer-epos;
-            let available :: <uint> = data.size - epos;
-            with-object-byte-storage (address = data)
-              // Take care here not to request more than a TOTAL of `count` bytes, if
-              // `count` was given, because (for example) if the MSG_WAITALL socket
-              // option has been set and we request more than the user requests we
-              // might block unexpectedly.
-              let n = iff(count,
-                          min(available, count - got),
-                          available);
-              c-recv(sock-fd, u%+(address, epos), n, flags)
-            end
-          end;
+        = call-when-ready
+            ("recv", sock-fd, $pollin, deadline, timeout,
+             method ()
+               // Re-read the buffer state each time because buffer-ensure-space may
+               // have replaced the data vector or moved the data.
+               let data :: <byte-vector> = buf.buffer-data;
+               let epos :: <uint> = buf.buffer-epos;
+               let available :: <uint> = data.size - epos;
+               with-object-byte-storage (address = data)
+                 // Take care here not to request more than a TOTAL of `count` bytes,
+                 // if `count` was given, because (for example) if the MSG_WAITALL
+                 // socket option has been set and we request more than the user
+                 // requests we might block unexpectedly.
+                 let n = iff(count,
+                             min(available, count - got),
+                             available);
+                 c-recv(sock-fd, u%+(address, epos), n, flags)
+               end
+             end);
       if (n == 0)
         values(got, #f, #f)  // end of input (peer closed the connection)
       else
@@ -426,7 +654,8 @@ end method;
 // If the datagram is larger than the free space in the buffer the excess is discarded by
 // the OS, so `count` may be used to request a minimum amount of free space.
 define method receive-bytes
-    (sock :: <udp-server-socket>, #key count :: <uint?>, buffer)
+    (sock :: <udp-server-socket>,
+     #key count :: <uint?>, buffer, timeout :: <timeout> = sock.socket-timeout)
  => (nbytes :: <uint>, peer-addr :: <socket-address>, peer-port :: <port>)
   if (buffer)
     socket-error("the buffer: argument to receive-bytes may only be used with a socket"
@@ -435,6 +664,7 @@ define method receive-bytes
   let fd = socket-descriptor(sock);
   let buf :: <socket-buffer> = sock.socket-input-buffer;
   buffer-ensure-space(buf, count: count);
+  let deadline = timeout-deadline(timeout);
   let flags = 0;                // TODO
   with-stack-structure (storage :: <sockaddr-storage*>)
     clear-memory!(storage, size-of(<sockaddr-storage>));
@@ -444,15 +674,18 @@ define method receive-bytes
     with-stack-structure (sockaddr-len :: <socklen-t*>)
       pointer-value(sockaddr-len) := size-of(<sockaddr-storage>);
       let nbytes :: <integer>
-        = with-unix-socket-error ("recvfrom")
-            let data :: <byte-vector> = buf.buffer-data;
-            let epos :: <uint> = buf.buffer-epos;
-            let available :: <uint> = data.size - epos;
-            with-object-byte-storage (address = data)
-              c-recvfrom(fd, u%+(address, epos), available, flags,
-                         pointer-cast(<sockaddr*>, storage), sockaddr-len)
-            end
-          end;
+        = call-when-ready
+            ("recvfrom", fd, $pollin, deadline, timeout,
+             method ()
+               pointer-value(sockaddr-len) := size-of(<sockaddr-storage>);
+               let data :: <byte-vector> = buf.buffer-data;
+               let epos :: <uint> = buf.buffer-epos;
+               let available :: <uint> = data.size - epos;
+               with-object-byte-storage (address = data)
+                 c-recvfrom(fd, u%+(address, epos), available, flags,
+                            pointer-cast(<sockaddr*>, storage), sockaddr-len)
+               end
+             end);
       buf.buffer-epos := buf.buffer-epos + nbytes;
       let address
         = inet-ntop(family, pointer-cast(<c-char*>, addr-getter(sockaddr)));
@@ -466,8 +699,9 @@ end method;
 define method send-bytes
     (sock-fd :: <uint>, bytes :: <bytes>,
      #key start :: <uint> = 0, end: epos :: <uint> = bytes.size,
-          address :: <socket-address?>, port :: <port?>)
+          address :: <socket-address?>, port :: <port?>, timeout :: <timeout>)
  => ()
+  let deadline = timeout-deadline(timeout);
   let flags = 0;                // TODO
   iterate loop (sent :: <integer> = 0, remaining = epos - start)
     if (remaining > 0)
@@ -476,21 +710,25 @@ define method send-bytes
       let n = if (address)
                 with-sockaddr (sockaddr, ptr-type = address, port)
                   let sockaddr-len = size-of(referenced-type(ptr-type));
-                  with-unix-socket-error ("sendto")
-                    with-object-byte-storage (address = bytes)
-                      let offset-address = u%+(address, start + sent);
-                      c-sendto(sock-fd, offset-address, remaining, flags,
-                               sockaddr, sockaddr-len);
-                    end
-                  end
+                  call-when-ready
+                    ("sendto", sock-fd, $pollout, deadline, timeout,
+                     method ()
+                       with-object-byte-storage (address = bytes)
+                         let offset-address = u%+(address, start + sent);
+                         c-sendto(sock-fd, offset-address, remaining, flags,
+                                  sockaddr, sockaddr-len)
+                       end
+                     end)
                 end
               else
-                with-unix-socket-error ("send")
-                  with-object-byte-storage (address = bytes)
-                    let offset-address = u%+(address, start + sent);
-                    c-send(sock-fd, offset-address, remaining, flags)
-                  end
-                end
+                call-when-ready
+                  ("send", sock-fd, $pollout, deadline, timeout,
+                   method ()
+                     with-object-byte-storage (address = bytes)
+                       let offset-address = u%+(address, start + sent);
+                       c-send(sock-fd, offset-address, remaining, flags)
+                     end
+                   end)
               end;
       debug("send-bytes sent %d bytes", n);
       loop(sent + n, remaining - n);
@@ -515,11 +753,45 @@ define not-inline function initialize-sockaddr-storage
   end;
 end function;
 
+// Connect `sock-fd` to `addr` and `port`. If `timeout` is not #f and the connection
+// isn't established within `timeout` seconds, signal <socket-timeout-error>. A blocking
+// descriptor is temporarily put in non-blocking mode to implement the timeout.
 define function connect
-    (sock-fd :: <integer>, addr :: <socket-address>, port :: <port?>) => ()
-  with-sockaddr (sockaddr, ptr-type = addr, port)
-    with-unix-socket-error ("connect")
-      c-connect(sock-fd, sockaddr, size-of(referenced-type(ptr-type)))
+    (sock-fd :: <integer>, addr :: <socket-address>, port :: <port?>,
+     #key timeout :: <timeout>)
+ => ()
+  let deadline = timeout-deadline(timeout);
+  let restore-blocking? = deadline & ~descriptor-nonblocking?(sock-fd);
+  if (restore-blocking?)
+    descriptor-nonblocking?(sock-fd) := #t;
+  end;
+  block ()
+    with-sockaddr (sockaddr, ptr-type = addr, port)
+      c-clear-errno();
+      let status = c-connect(sock-fd, sockaddr, size-of(referenced-type(ptr-type)));
+      let errno = c-errno();
+      // EINPROGRESS means a non-blocking connect has started. EINTR means a blocking
+      // connect was interrupted but continues in the background; calling connect again
+      // would fail with EALREADY. Either way, wait for it to finish.
+      if (status < 0)
+        if (errno == $einprogress | errno == $eintr)
+          if (poll-descriptor(sock-fd, $pollout, deadline) == 0)
+            socket-timeout-error("connect", timeout);
+          end;
+          // The descriptor is writable when the connection succeeds or fails. SO_ERROR
+          // says which.
+          let connect-errno = socket-option(sock-fd, $so-error);
+          if (connect-errno ~= 0)
+            unix-socket-error("connect", errno: connect-errno);
+          end;
+        else
+          unix-socket-error("connect", errno: errno);
+        end;
+      end;
+    end;
+  cleanup
+    if (restore-blocking?)
+      descriptor-nonblocking?(sock-fd) := #f;
     end;
   end;
 end function;
@@ -725,6 +997,12 @@ define enum-class <socket-option> (<object>)
     required-init-keyword: value:;
   constant slot socket-option-read-only? :: <boolean> = #f,
     init-keyword: read-only?:;
+  // The C type of the option's value, which determines its Dylan type:
+  //   #"int"     - an <integer>.
+  //   #"timeval" - a timeout in seconds (a <real>), or #f for no timeout.
+  //   #"linger"  - #f if lingering is off, otherwise the linger time (an <integer>).
+  constant slot socket-option-type :: <socket-option-type> = #"int",
+    init-keyword: type:;
 
   $udp-nocksum(name: "UDP_NOCKSUM", level: $ipproto-udp, value: $c-udp-nocksum);
 
@@ -754,8 +1032,8 @@ define enum-class <socket-option> (<object>)
   $so-dontroute (name: "SO_DONTROUTE",  level: $sol-socket, value: $c-so-dontroute);
   $so-error     (name: "SO_ERROR",      level: $sol-socket, value: $c-so-error, read-only?: #t);
   $so-keepalive (name: "SO_KEEPALIVE",  level: $sol-socket, value: $c-so-keepalive);
-  $so-linger    (name: "SO_LINGER",     level: $sol-socket, value: $c-so-linger);
-  $so-linger-sec(name: "SO_LINGER_SEC", level: $sol-socket, value: $c-so-linger-sec);
+  $so-linger    (name: "SO_LINGER",     level: $sol-socket, value: $c-so-linger, type: #"linger");
+  $so-linger-sec(name: "SO_LINGER_SEC", level: $sol-socket, value: $c-so-linger-sec, type: #"linger");
   $so-oobinline (name: "SO_OOBINLINE",  level: $sol-socket, value: $c-so-oobinline);
 //$so-protocol  (name: "SO_PROTOCOL",   level: $sol-socket, value: ???, read-only?: #t); // Not on macOS
   $so-reuseaddr (name: "SO_REUSEADDR",  level: $sol-socket, value: $c-so-reuseaddr);
@@ -763,15 +1041,14 @@ define enum-class <socket-option> (<object>)
   $so-rcvbuf    (name: "SO_RCVBUF",     level: $sol-socket, value: $c-so-rcvbuf);
   $so-sndlowat  (name: "SO_SNDLOWAT",   level: $sol-socket, value: $c-so-sndlowat);
   $so-rcvlowat  (name: "SO_RCVLOWAT",   level: $sol-socket, value: $c-so-rcvlowat);
-  $so-sndtimeo  (name: "SO_SNDTIMEO",   level: $sol-socket, value: $c-so-sndtimeo);
-  $so-rcvtimeo  (name: "SO_RCVTIMEO",   level: $sol-socket, value: $c-so-rcvtimeo);
+  // These have no effect on the descriptors of <socket> objects, which are in
+  // non-blocking mode. Use socket-timeout instead.
+  $so-sndtimeo  (name: "SO_SNDTIMEO",   level: $sol-socket, value: $c-so-sndtimeo, type: #"timeval");
+  $so-rcvtimeo  (name: "SO_RCVTIMEO",   level: $sol-socket, value: $c-so-rcvtimeo, type: #"timeval");
   $so-type      (name: "SO_TYPE",       level: $sol-socket, value: $c-so-type, read-only?: #t);
 end enum-class;
 
 ignore($socket-option-instances);
-
-// TODO: So far we only support integer-valued socket options.
-//       Should at least support "struct linger" and "struct timeval".
 
 define function check-option-supported (option :: <socket-option>) => (value :: <uint>)
   option.socket-option-value
@@ -783,38 +1060,81 @@ end function;
 define method socket-option
     (sock-fd :: <uint>, option :: <socket-option>) => (value)
   let option-name = check-option-supported(option);
-  with-stack-structure (option-value :: <c-int*>)
-    with-stack-structure (option-len :: <socklen-t*>)
-      pointer-value(option-len) := size-of(<c-int>);
-      with-unix-socket-error ("getsockopt")
-        c-getsockopt(sock-fd,
-                     option.socket-option-level.protocol-level-value,
-                     option-name,
-                     option-value,
-                     option-len)
+  let level = option.socket-option-level.protocol-level-value;
+  select (option.socket-option-type)
+    #"int" =>
+      with-stack-structure (option-value :: <c-int*>)
+        with-stack-structure (option-len :: <socklen-t*>)
+          pointer-value(option-len) := size-of(<c-int>);
+          with-unix-socket-error ("getsockopt")
+            c-getsockopt(sock-fd, level, option-name, option-value, option-len)
+          end;
+        end;
+        pointer-value(option-value)
       end;
-    end;
-    pointer-value(option-value)
-  end
+    #"linger" =>
+      with-stack-structure (linger :: <linger*>)
+        with-stack-structure (option-len :: <socklen-t*>)
+          pointer-value(option-len) := size-of(<linger>);
+          with-unix-socket-error ("getsockopt")
+            c-getsockopt(sock-fd, level, option-name, linger, option-len)
+          end;
+        end;
+        linger.linger-onoff ~= 0 & linger.linger-linger
+      end;
+    #"timeval" =>
+      with-stack-structure (microseconds :: <c-signed-long*>)
+        with-unix-socket-error ("getsockopt")
+          c-get-timeval-option(sock-fd, level, option-name, microseconds)
+        end;
+        let usec = pointer-value(microseconds);
+        usec ~= 0 & usec / 1.0d6
+      end;
+  end select
 end method;
 
 define method socket-option-setter
-    (new-value :: <integer>, sock-fd :: <uint>, option :: <socket-option>)
+    (new-value, sock-fd :: <uint>, option :: <socket-option>)
  => (new-value)
   let option-name = check-option-supported(option);
+  let level = option.socket-option-level.protocol-level-value;
   if (option.socket-option-read-only?)
     socket-error("%s option %s is read-only",
                  option.socket-option-level.protocol-level-name,
                  option.socket-option-name);
   end;
-  with-stack-structure (option-value :: <c-int*>)
-    pointer-value(option-value) := new-value;
-    with-unix-socket-error ("setsockopt")
-      c-setsockopt(sock-fd,
-                   option.socket-option-level.protocol-level-value,
-                   option-name,
-                   option-value,
-                   size-of(<c-int>))
-    end;
-  end;
+  local method invalid-value ()
+          socket-error("invalid value for %s option %s: %=",
+                       option.socket-option-level.protocol-level-name,
+                       option.socket-option-name, new-value);
+        end method;
+  select (option.socket-option-type)
+    #"int" =>
+      instance?(new-value, <integer>) | invalid-value();
+      with-stack-structure (option-value :: <c-int*>)
+        pointer-value(option-value) := new-value;
+        with-unix-socket-error ("setsockopt")
+          c-setsockopt(sock-fd, level, option-name, option-value, size-of(<c-int>))
+        end;
+      end;
+    #"linger" =>
+      instance?(new-value, false-or(<uint>)) | invalid-value();
+      with-stack-structure (linger :: <linger*>)
+        linger.linger-onoff := iff(new-value, 1, 0);
+        linger.linger-linger := new-value | 0;
+        with-unix-socket-error ("setsockopt")
+          c-setsockopt(sock-fd, level, option-name, linger, size-of(<linger>))
+        end;
+      end;
+    #"timeval" =>
+      if (new-value & ~(instance?(new-value, <real>) & new-value >= 0))
+        invalid-value();
+      end;
+      // A timeout that rounds to 0 microseconds would mean no timeout, so round up.
+      let usec = iff(new-value, ceiling(new-value * 1000000), 0);
+      with-unix-socket-error ("setsockopt")
+        c-set-timeval-option(sock-fd, level, option-name, usec)
+      end;
+  end select;
+  new-value
 end method;

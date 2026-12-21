@@ -34,3 +34,19 @@ end test;
 define test test-udp-echo-ipv6 ()
   check-udp-echo("::1");
 end test;
+
+define test test-udp-receive-timeout ()
+  with-socket (server = make(<udp-server-socket>, address: "127.0.0.1", port: 0,
+                             timeout: 0.1))
+    assert-signals(<socket-timeout-error>, receive-bytes(server),
+                   "socket's default timeout");
+    assert-signals(<socket-timeout-error>, receive-bytes(server, timeout: 0),
+                   "timeout: 0 doesn't wait");
+    with-socket (client = make(<udp-client-socket>,
+                               address: "127.0.0.1", port: server.socket-port))
+      send-bytes(client, "hello");
+      let (n) = receive-bytes(server, timeout: 5);
+      assert-equal(5, n, "data received before the timeout");
+    end;
+  end;
+end test;

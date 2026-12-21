@@ -14,8 +14,22 @@ define test test-socket-option ()
     assert-true(socket-option(sock-fd, $so-rcvbuf) >= 65536,
                 "socket-option-setter works for integers");
 
-    // TODO: set a 'struct timeval' option like SO_RCVTIMEO
-    // TODO: set a 'struct linger' option like SO_LINGER
+    assert-false(socket-option(sock-fd, $so-rcvtimeo), "no receive timeout by default");
+    socket-option(sock-fd, $so-rcvtimeo) := 1.5;
+    assert-equal(1.5d0, socket-option(sock-fd, $so-rcvtimeo), "timeval option");
+    socket-option(sock-fd, $so-rcvtimeo) := #f;
+    assert-false(socket-option(sock-fd, $so-rcvtimeo), "timeval option cleared");
+    assert-signals(<socket-error>, socket-option(sock-fd, $so-rcvtimeo) := -1);
+    assert-signals(<socket-error>, socket-option(sock-fd, $so-rcvtimeo) := "x");
+
+    assert-false(socket-option(sock-fd, $so-linger), "linger is off by default");
+    socket-option(sock-fd, $so-linger) := 5;
+    assert-equal(5, socket-option(sock-fd, $so-linger), "linger option");
+    socket-option(sock-fd, $so-linger) := #f;
+    assert-false(socket-option(sock-fd, $so-linger), "linger option cleared");
+    assert-signals(<socket-error>, socket-option(sock-fd, $so-linger) := 1.5);
+    assert-signals(<socket-error>, socket-option(sock-fd, $so-rcvbuf) := #f,
+                   "integer option rejects a non-integer");
 
     assert-equal($SOCK-STREAM, socket-option(sock-fd, $SO-TYPE));
     assert-signals(<socket-error>, socket-option(sock-fd, $SO-TYPE) := $SOCK-DGRAM,
@@ -70,7 +84,7 @@ define method make
 end method;
 
 define method receive-bytes
-    (sock :: <mock-socket>, #key count, buffer)
+    (sock :: <mock-socket>, #key count, buffer, timeout)
  => (nbytes :: <uint>, peer-address == #f, peer-port == #f)
   count & error("<mock-socket> does not yet support the count: option to receive-bytes");
   let buf = sock.socket-input-buffer;

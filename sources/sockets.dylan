@@ -24,7 +24,42 @@ define open abstract class <socket> (<closable-object>)
     required-init-keyword: address:;
   constant slot socket-input-buffer :: <socket-buffer> = make(<socket-buffer>),
     init-keyword: input-buffer:;
+  // The default timeout, in seconds, for operations on this socket that wait for the
+  // network: connecting (for client sockets made with a `timeout:` init keyword),
+  // `accept`, `receive-bytes` (and so `receive-byte` and `receive-line`), and
+  // `send-bytes`. #f, the default, means wait forever. 0 means don't wait at all:
+  // signal <socket-timeout-error> if the operation can't make progress immediately.
+  // Each of those functions also accepts a `timeout:` argument that overrides this for
+  // one call.
+  //
+  // The timeout applies to each call as a whole, not to each system call within it.
+  // For example `send-bytes` must send all its data, and `receive-line` must receive a
+  // whole line, before the timeout expires.
+  slot %timeout :: <timeout> = #f,
+    init-keyword: timeout:;
 end class;
+
+define inline function socket-timeout (sock :: <socket>) => (timeout :: <timeout>)
+  sock.%timeout
+end function;
+
+define function socket-timeout-setter
+    (timeout :: <timeout>, sock :: <socket>) => (timeout :: <timeout>)
+  check-timeout(timeout);
+  sock.%timeout := timeout
+end function;
+
+define method initialize (sock :: <socket>, #key timeout) => ()
+  next-method();
+  check-timeout(timeout);
+end method;
+
+define function check-timeout (timeout :: <timeout>) => ()
+  if (timeout & timeout < 0)
+    socket-error("invalid timeout %=; it must be #f or a non-negative number of seconds",
+                 timeout);
+  end;
+end function;
 
 define method make
     (class :: subclass(<socket>), #rest initargs, #key address) => (sock :: <socket>)
@@ -102,23 +137,30 @@ end class;
 define abstract class <server-socket> (<socket>)
 end class;
 
+// Accept a connection on server socket `sock`, waiting for one if necessary. Signals
+// <socket-timeout-error> if no connection arrives before the socket's timeout, or the
+// `timeout:` argument if given, expires.
 define generic accept
-    (sock :: <server-socket>, #key)
+    (sock :: <server-socket>, #key timeout)
  => (sock :: <client-socket>, peer-addr :: <socket-address>, peer-port :: <port>);
 
 // Send `bytes` between indices `start` and `end` to the socket.  If `address` and `port`
 // are provided (e.g. for UDP) then the `sendto` system call is used instead of `send`.
-// Signals an instance of `<socket-error>` if a system call fails.
+// Signals an instance of `<socket-error>` if a system call fails, or
+// `<socket-timeout-error>` if all the data can't be sent within `timeout` seconds, which
+// defaults to the socket's timeout. (Some of the data may have been sent.)
 define open generic send-bytes
-    (sock :: <socket-designator>, bytes :: <bytes>, #key start, end: epos, address, port)
+    (sock :: <socket-designator>, bytes :: <bytes>,
+     #key start, end: epos, address, port, timeout)
  => ();
 
 define method send-bytes
     (sock :: <socket>, bytes :: <bytes>,
-     #key start :: <uint> = 0, end: epos :: <uint> = bytes.size, address, port)
+     #key start :: <uint> = 0, end: epos :: <uint> = bytes.size, address, port,
+          timeout :: <timeout> = sock.socket-timeout)
  => ()
   send-bytes(socket-descriptor(sock), bytes,
-             start: start, end: epos, address: address, port: port)
+             start: start, end: epos, address: address, port: port, timeout: timeout)
 end method;
 
 // Read data available on the socket into `sock`s buffer.  On exit, the socket's input
@@ -133,21 +175,27 @@ end method;
 // `sock` may also be a socket descriptor, in which case the `buffer:` keyword argument
 // (a `<socket-buffer>`) is required and data is read into it instead.
 //
+// `timeout` defaults to the socket's timeout (or #f for a descriptor). If it is not #f
+// and the data hasn't been received within `timeout` seconds, `<socket-timeout-error>`
+// is signalled. Any data that was received is left in the buffer.
+//
 // Signals an instance of `<socket-error>` if a system call fails.
 define open generic receive-bytes
-    (sock :: <socket-designator>, #key count, buffer)
+    (sock :: <socket-designator>, #key count, buffer, timeout)
  => (nbytes :: <uint>, peer-address :: <socket-address?>, peer-port :: <port?>);
 
 define constant <byte?> = false-or(<byte>);
 
 define open generic receive-byte
-    (sock :: <socket>) => (byte :: <byte?>);
+    (sock :: <socket>, #key timeout) => (byte :: <byte?>);
 
+// Return the next byte from sock, or #f at end of input.
 define method receive-byte
-    (sock :: <socket>) => (byte :: <byte?>)
+    (sock :: <socket>, #key timeout :: <timeout> = sock.socket-timeout)
+ => (byte :: <byte?>)
   let buf = sock.socket-input-buffer;
   if (buf.available-bytes == 0)
-    receive-bytes(sock);
+    receive-bytes(sock, timeout: timeout);
   end;
   if (buf.available-bytes > 0)
     let byte = buf.buffer-data[buf.buffer-bpos];
@@ -164,7 +212,7 @@ end;
 ignore($eol-rule-instances);
 
 define open generic receive-line
-    (sock :: <socket>, #key eol-rule)
+    (sock :: <socket>, #key eol-rule, timeout)
  => (line :: <string>, newline? :: <boolean>);
 
 // Read data into sock's input buffer until a full line is found.  Returns two values:
@@ -173,11 +221,16 @@ define open generic receive-line
 //       end-of-input was encountered (ex: due to the connection closing)
 // On exit the socket's input buffer may contain data that was received after the
 // returned line.
+//
+// Signals <socket-timeout-error> if a whole line isn't received within `timeout`
+// seconds, which defaults to the socket's timeout. Any partial line remains in the
+// input buffer.
 define method receive-line
-    (sock :: <socket>, #key eol-rule :: <eol-rule> = $crlf-or-lf)
+    (sock :: <socket>,
+     #key eol-rule :: <eol-rule> = $crlf-or-lf, timeout :: <timeout> = sock.socket-timeout)
  => (line :: <string>, newline? :: <boolean>)
   let (data, bpos, epos, newline?)
-    = receive-line-bounds(sock, eol-rule: eol-rule);
+    = receive-line-bounds(sock, eol-rule: eol-rule, timeout: timeout);
   values(copy-as-string(data, bpos, epos), newline?)
 end method;
 
@@ -195,13 +248,15 @@ end method;
 //   epos - the end index of the line in `data`, excluding any line end sequence.
 //   newline? - true if the line terminated with a newline sequence.
 define open generic receive-line-bounds
-    (sock :: <socket>, #key eol-rule)
+    (sock :: <socket>, #key eol-rule, timeout)
  => (data :: <byte-vector>, bpos :: <uint>, epos :: <uint>, newline? :: <boolean>);
 
 define method receive-line-bounds
-    (sock :: <socket>, #key eol-rule :: <eol-rule> = $crlf-or-lf)
+    (sock :: <socket>,
+     #key eol-rule :: <eol-rule> = $crlf-or-lf, timeout :: <timeout> = sock.socket-timeout)
  => (data :: <byte-vector>, bpos :: <uint>, epos :: <uint>, newline? :: <boolean>);
   let crlf-ok? = eol-rule ~== $lf-only;
+  let deadline = timeout-deadline(timeout);
   let buf :: <socket-buffer> = sock.socket-input-buffer;
   // `scanned` is the number of bytes after buffer-bpos that are known not to contain a
   // line end.  It is relative to bpos because buffer-ensure-space may move the data.
@@ -229,7 +284,7 @@ define method receive-line-bounds
         buffer-ensure-space(buf);
       end;
       // Read more data into the buffer and check again for a line end.
-      let n = receive-bytes(sock);
+      let n = receive-bytes(sock, timeout: deadline-timeout(deadline, timeout));
       if (n == 0)
         // End of input: return whatever unconsumed data remains as the last line.
         let data :: <byte-vector> = buf.buffer-data;
@@ -265,6 +320,23 @@ define method peek-byte
   end
 end method;
 */
+
+// Wait until `sock` is ready for input (if `input?` is true, the default) or output (if
+// `output?` is true), or until `timeout` seconds pass. #f, the default, means wait
+// forever, and 0 means only check, without waiting. Returns whether the socket is ready
+// for input and output; both are #f if the timeout expired. A socket is ready when the
+// next operation won't wait, which includes when it would report end of input or an
+// error. A <socket> with unconsumed data in its input buffer is always ready for input.
+define open generic wait-for-socket
+    (sock :: <socket-designator>, #key input?, output?, timeout)
+ => (input-ready? :: <boolean>, output-ready? :: <boolean>);
+
+// Shut down part or all of a full-duplex connection without closing the socket.
+// `direction` is #"output" to send end of input to the peer (for example, at the end of
+// a request, so that the peer knows no more is coming), #"input" to discard any data
+// that arrives later, or #"both". The socket must still be closed.
+define open generic shutdown
+    (sock :: <socket-designator>, direction :: <shutdown-direction>) => ();
 
 define generic socket-option
     (sock :: <socket-designator>, option :: <socket-option>)

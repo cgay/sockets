@@ -20,6 +20,7 @@ define constant $eai-nodata = #f;   // EAI_NODATA is obsolete on FreeBSD
 // errno values (sys/errno.h). EWOULDBLOCK is the same as EAGAIN.
 define constant $eagain       = 35;
 define constant $epipe        = 32;
+define constant $einprogress  = 36;
 define constant $eaddrinuse   = 48;
 define constant $econnreset   = 54;
 define constant $etimedout    = 60;

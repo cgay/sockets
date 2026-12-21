@@ -100,3 +100,6 @@ define c-function c-strerror-r
   parameter buflen :: <c-size-t>;
   result status :: <c-int>;
 end c-function;
+
+// The type of poll's nfds argument.
+define constant <nfds-t> = <c-unsigned-int>;
