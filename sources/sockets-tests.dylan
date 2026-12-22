@@ -142,6 +142,7 @@ define test test-server-socket-options ()
     end;
     assert-signals(<socket-error>, socket-option(server, $so-acceptconn) := 0, "read-only");
     assert-true(socket-option(server, $so-reuseaddr) ~= 0, "on by default");
+    assert-equal(0, socket-option(client, $so-reuseaddr), "off by default for clients");
     // macOS only allows this option on a socket that is listening.
     socket-option(server, $tcp-fastopen) := 1;
     assert-equal(1, socket-option(server, $tcp-fastopen));

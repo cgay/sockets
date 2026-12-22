@@ -43,13 +43,6 @@ define method make
   apply(make, platform-socket-class(class), initargs)
 end method;
 
-define method initialize
-    (sock :: <tcp-client-socket>, #key) => ()
-  next-method();
-  socket-option(sock, $so-reuseaddr) := 1;
-  // Set SO_LINGER also?
-end method;
-
 define method close (sock :: <tcp-client-socket>, #key abort? :: <boolean>) => ()
   unless (abort?)
     // TODO: Can/should we turn off the SO_LINGER option before closing to avoid pushing
