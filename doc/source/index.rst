@@ -67,6 +67,8 @@ Sockets
 
    Sockets must be closed with ``close``, or by :macro:`with-socket`. Closing a socket that is
    already closed does nothing. Using it in any other way signals :class:`<socket-error>`.
+   The ``abort?:`` argument to ``close`` has no effect on a socket, only on a
+   :class:`<socket-stream>`.
 
 .. class:: <client-socket>
    :abstract:

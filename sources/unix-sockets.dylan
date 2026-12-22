@@ -1090,8 +1090,11 @@ define function getaddrinfo-error
              format-arguments: list(hostname, servname, message, status)));
 end function;
 
-// Implements the <closable-object>:common-extensions:common-dylan protocol.  `abort?` is
-// handled by more specific socket classes, i.e., <tcp-client-socket>.
+// Implements the <closable-object>:common-extensions:common-dylan protocol.
+//
+// `abort?` has no effect on a socket, only on a <socket-stream>, which has buffered output to
+// discard. This is the same as in Open Dylan's network library. To discard data that the OS
+// hasn't sent yet, set $so-linger to 0 before closing.
 //
 // Closing a socket that is already closed does nothing. This matters because the OS
 // reuses descriptor numbers: once a descriptor is closed the next socket or file opened,

@@ -42,11 +42,3 @@ define method make
  => (sock :: <tcp-client-socket>)
   apply(make, platform-socket-class(class), initargs)
 end method;
-
-define method close (sock :: <tcp-client-socket>, #key abort? :: <boolean>) => ()
-  unless (abort?)
-    // TODO: Can/should we turn off the SO_LINGER option before closing to avoid pushing
-    // untransmitted data. Check what OD does. i.e., is abort? just about stream buffers?
-  end;
-  next-method()
-end method;
