@@ -1083,7 +1083,8 @@ Options for TCP sockets
    ``TCP_FASTOPEN``. Lets clients that have connected before send data along with the
    connection request. Set it on a server socket. On macOS the value is 1 or 0, and it can only
    be used on a server socket. On Linux the value is the maximum number of such requests
-   waiting to complete the connection.
+   waiting to complete the connection. On FreeBSD it's an error to set it unless the
+   administrator has enabled it with the ``net.inet.tcp.fastopen`` settings.
 
 .. constant:: $tcp-notsent-lowat
 

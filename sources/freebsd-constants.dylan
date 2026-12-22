@@ -1,7 +1,9 @@
 Module: sockets-impl
 
-// FreeBSD constant values, from FreeBSD's sys/socket.h, netinet/tcp.h, and sys/un.h.
-// These have not been verified against a FreeBSD system.
+// FreeBSD constant values. These have been compared with the headers in the FreeBSD source
+// (sys/socket.h, sys/errno.h, sys/un.h, netinet/tcp.h, and netdb.h) for releases 13.5 and
+// 14.3 and the main branch as of December 2026, but this library has never been built or
+// tested on FreeBSD.
 
 define constant $somaxconn = 128;
 
@@ -15,7 +17,7 @@ end enum;
 // getaddrinfo error codes. EAI_SYSTEM means "check errno" (netdb.h).
 define constant $eai-system = 11;
 define constant $eai-noname = 8;
-define constant $eai-nodata = #f;   // EAI_NODATA is obsolete on FreeBSD
+define constant $eai-nodata = 7;
 
 // errno values (sys/errno.h). EWOULDBLOCK is the same as EAGAIN.
 define constant $eagain       = 35;
