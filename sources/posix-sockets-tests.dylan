@@ -114,9 +114,15 @@ define test test-get-address-info ()
                                family-hint: $af-inet, socktype-hint: $sock-stream);
   assert-equal(#["127.0.0.1"],
                map-as(<vector>, compose(address-string, address-info-socket-address), infos));
-  assert-signals(<address-lookup-error>,
-                 get-address-info("127.0.0.1", "80", family-hint: $af-inet6),
-                 "hints are used");
+  // Linux signals an error, but macOS converts the address to IPv6.
+  let infos = block ()
+                get-address-info("127.0.0.1", "80", family-hint: $af-inet6);
+              exception (<address-lookup-error>)
+                #[]
+              end;
+  assert-true(every?(compose(rcurry(instance?, <ipv6-address>), address-info-socket-address),
+                     infos),
+              "hints are used");
 end test;
 
 define test test-low-level-tcp ()
