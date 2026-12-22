@@ -26,7 +26,7 @@ built or tested there. Windows is not supported.
 
 ## Building and testing
 
-Run these commands in the top-level directory. The first installs the libraries that this
+Open Dylan 2026.2 or later is required. Run these commands in the top-level directory. The first installs the libraries that this
 one depends on.
 
 ```shell
