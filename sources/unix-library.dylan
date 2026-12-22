@@ -231,7 +231,6 @@ define module sockets-impl
   use common-dylan;
   use format,
     import: { format-to-string };
-  use format-out;               // temp
   use locators;
   use operating-system;
   use print;

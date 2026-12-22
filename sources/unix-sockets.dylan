@@ -889,7 +889,6 @@ define method send-bytes
                      end
                    end)
               end;
-      debug("send-bytes sent %d bytes", n);
       sent := sent + n;
       loop();
     end;
