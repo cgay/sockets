@@ -17,6 +17,8 @@ end library;
 
 define module echo-test
   use common-dylan;
+  use format,
+    import: { format-to-string };
   use format-out;
   use net/sockets,
     prefix: "net/";

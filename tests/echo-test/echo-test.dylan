@@ -1,48 +1,109 @@
 Module: echo-test
 
-/*
-TODO: parameterize these variables so that we can compare:
-
-1. $sock-stream vs $sock-dgram
-2. Buffer size -- Max IP packet size seems ideal for throughput? For IPv4
-   it seems to be somewhere just below 1500 bytes. For IPv6 (without special
-   options) somewhere around 64KiB.
-3. Nagle algorithm on or off.
-*/
+// Usage: echo-test [client] [name=value ...]
+//
+// `client` says which client to test:
+//   od         - the Open Dylan network library (the default)
+//   stream     - <socket-stream>
+//   low-level  - send-bytes and receive-bytes
+//
+// These values may be set in order to compare their effects:
+//   protocol    - tcp (the default) or udp. Only the low-level client supports udp.
+//   size        - Number of bytes in each message. The max IP packet size seems ideal for
+//                 throughput? For IPv4 it seems to be somewhere just below 1500 bytes. For
+//                 IPv6 (without special options) somewhere around 64KiB.
+//   iterations  - Number of messages to send.
+//   nagle       - on or off: whether the client uses the Nagle algorithm, which delays small
+//                 sends. TCP only. The default is whatever the client normally does.
+//   port        - The server's port.
 
 // Is it better to make a single server implementation and vary the client only, or vary
 // both the server and client based on the test parameters?  For now we'll just vary the
 // client and give the server a large buffer.
 
-define variable *port* = 20202;
-define variable *buffer-size* = 1025;
-//define variable *sock-type* = $sock-stream;
-define variable *iterations* = 50_000;
-
-// Which client to test; may be given as the first command-line argument:
-//   od         - the Open Dylan network library
-//   stream     - <socket-stream>
-//   low-level  - send-bytes and receive-bytes
 define variable *client* :: <string> = "od";
+define variable *protocol* :: <string> = "tcp";
+define variable *buffer-size* :: <integer> = 1025;
+define variable *iterations* :: <integer> = 50_000;
+define variable *nagle* :: false-or(<string>) = #f;
+define variable *port* :: <integer> = 20202;
+
+// The largest UDP datagram for IPv4. It also fits in the largest <socket-buffer>.
+define constant $max-buffer-size = 65507;
+
+define function usage-error (name :: <string>, message :: <string>)
+  format-err("Error: %s\n", message);
+  format-err("Usage: %s [od | stream | low-level] [protocol=tcp|udp] [size=N]"
+               " [iterations=N] [nagle=on|off] [port=N]\n",
+             name);
+  force-err();
+  exit-application(2);
+end function;
+
+define function parse-arguments (name :: <string>, arguments :: <vector>) => ()
+  local
+    method one-of-strings (key, value, allowed)
+      if (~member?(value, allowed, test: \=))
+        usage-error(name, format-to-string("invalid value for %s: %=", key, value));
+      end;
+      value
+    end,
+    method integer-between (key, value, low, high)
+      let n = string-to-integer(value, default: -1);
+      if (n < low | n > high)
+        usage-error(name, format-to-string("%s must be an integer from %d to %d, not %=",
+                                           key, low, high, value));
+      end;
+      n
+    end;
+  for (argument in arguments)
+    let (key, value) = apply(values, split(argument, '=', count: 2));
+    select (key by \=)
+      "protocol" =>
+        *protocol* := one-of-strings(key, value, #["tcp", "udp"]);
+      "size" =>
+        *buffer-size* := integer-between(key, value | "", 1, $max-buffer-size);
+      "iterations" =>
+        *iterations* := integer-between(key, value | "", 1, 1_000_000_000);
+      "nagle" =>
+        *nagle* := one-of-strings(key, value, #["on", "off"]);
+      "port" =>
+        *port* := integer-between(key, value | "", 1, 65535);
+      otherwise =>
+        *client* := one-of-strings("client", argument, #["od", "stream", "low-level"]);
+    end;
+  end;
+  if (*protocol* = "udp" & *client* ~= "low-level")
+    usage-error(name, "only the low-level client supports udp");
+  end;
+  if (*protocol* = "udp" & *nagle*)
+    usage-error(name, "nagle only applies to tcp");
+  end;
+end function;
+
+// Turn the Nagle algorithm on or off if that was requested.
+define function set-nagle (sock :: <tcp-client-socket>) => ()
+  if (*nagle*)
+    socket-option(sock, $tcp-nodelay) := iff(*nagle* = "on", 0, 1);
+  end;
+end function;
 
 define function main
     (name :: <string>, arguments :: <vector>)
-  if (arguments.size > 0)
-    *client* := arguments[0];
-  end;
+  parse-arguments(name, arguments);
   let test-client = select (*client* by \=)
                       "od"        => test-od-echo-client;
                       "stream"    => test-stream-echo-client;
                       "low-level" => test-low-level-echo-client;
-                      otherwise   =>
-                        format-err("Usage: %s [od | stream | low-level]\n", name);
-                        force-err();
-                        exit-application(2);
                     end;
+  format-out("client=%s protocol=%s size=%d iterations=%d nagle=%s\n",
+             *client*, *protocol*, *buffer-size*, *iterations*, *nagle* | "default");
+  force-out();
   // This doesn't return until the server socket is listening so there should be no race
   // condition.
   let listen-addr = make(<socket-address>, string: "0.0.0.0");
-  let server-thread = start-echo-server(listen-addr, *port*);
+  let start-server = iff(*protocol* = "udp", start-udp-echo-server, start-echo-server);
+  let server-thread = start-server(listen-addr, *port*);
   test-client();
   format-out("Waiting for server thread to exit...\n");
   join-thread(server-thread);
@@ -50,7 +111,8 @@ end function;
 
 define function test-od-echo-client ()
   net/start-sockets();
-  let client-socket = make(net/<tcp-socket>, host: "127.0.0.1", port: *port*);
+  let client-socket = make(net/<tcp-socket>, host: "127.0.0.1", port: *port*,
+                           no-delay?: *nagle* = "off");
   format-out("Connected to %s port: %d\n",
              client-socket.net/remote-host.net/host-name,
              client-socket.net/remote-port);
@@ -76,6 +138,7 @@ end function;
 define function test-stream-echo-client ()
   let client-socket = make(<tcp-client-socket>, address: "127.0.0.1", port: *port*);
   let stream = make(<socket-stream>, socket: client-socket);
+  set-nagle(client-socket);     // <socket-stream> turns it off
   format-out("Connected to %s\n",
              host-port-string(client-socket.socket-address, *port*));
   force-out();
@@ -99,9 +162,14 @@ end function;
 
 define function test-low-level-echo-client ()
   let client-addr = make(<socket-address>, string: "127.0.0.1");
-  let client-socket = make(<tcp-client-socket>,
+  let udp? = *protocol* = "udp";
+  let client-socket = make(iff(udp?, <udp-client-socket>, <tcp-client-socket>),
                            address: client-addr,
-                           port: *port*);
+                           port: *port*,
+                           timeout: 10);
+  if (~udp?)
+    set-nagle(client-socket);
+  end;
   format-out("Connected to %s\n", host-port-string(client-addr, *port*));
   force-out();
   let send-buffer = make(<byte-string>, size: *buffer-size*, fill: '.');
@@ -111,7 +179,7 @@ define function test-low-level-echo-client ()
     for (i from 1 to *iterations*)
       //format-out("c"); force-out();
       send-bytes(client-socket, send-buffer);
-      inc!(xfer-bytes, receive-bytes(client-socket));
+      inc!(xfer-bytes, receive-bytes(client-socket, count: *buffer-size*));
       let buf = client-socket.socket-input-buffer;
       buf.buffer-bpos := buf.buffer-epos; // consume the echoed data
     end;
@@ -150,6 +218,33 @@ define function start-echo-server
           end;
         end iterate;
       cleanup
+        format-out("Server exiting\n");
+        force-out();
+      exception (err :: <error>)
+        format-err("Server died with %s\n", err);
+        force-err();
+      end block;
+    end method;
+  make(<thread>, function: server-top-level);
+end function;
+
+define function start-udp-echo-server
+    (listen-addr, port) => (thread :: <thread>)
+  let sock = make(<udp-server-socket>, address: listen-addr, port: port, timeout: 10);
+  local
+    method server-top-level ()
+      block ()
+        // There is no end of input, so the number of messages must be known.
+        for (i from 1 to *iterations*)
+          let (n, peer-addr, peer-port) = receive-bytes(sock, count: *buffer-size*);
+          let buf = sock.socket-input-buffer;
+          send-bytes(sock, buf.buffer-data,
+                     start: buf.buffer-bpos, end: buf.buffer-epos,
+                     address: peer-addr, port: peer-port);
+          buf.buffer-bpos := buf.buffer-epos; // consume the echoed data
+        end;
+      cleanup
+        close(sock);
         format-out("Server exiting\n");
         force-out();
       exception (err :: <error>)
