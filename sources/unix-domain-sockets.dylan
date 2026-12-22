@@ -224,9 +224,10 @@ end method;
 // unnamed (its address-string is "") and there is no way to reply.
 define method receive-bytes
     (sock :: <unix-datagram-server-socket>,
-     #key count :: <uint?>, buffer, timeout :: <timeout> = sock.socket-timeout)
+     #key count :: <uint?>, buffer, timeout :: <timeout> = sock.socket-timeout,
+          flags :: <uint> = 0)
  => (nbytes :: <uint>, peer-addr :: <unix-address>, peer-port :: <port>)
-  receive-datagram(sock, count, buffer, timeout)
+  receive-datagram(sock, count, buffer, timeout, flags)
 end method;
 
 // Unlike a UDP client, which the OS gives a port, a client that needs to receive replies

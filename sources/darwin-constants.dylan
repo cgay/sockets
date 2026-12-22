@@ -27,6 +27,10 @@ define constant $econnrefused = 61;
 define constant $enobufs      = 55;
 define constant $enotconn     = 57;
 
+// Flags for send, recv, etc. (sys/socket.h). See also unix-c-ffi.dylan.
+define constant $msg-waitall = #x40;
+define constant $msg-eor     = #x8;
+
 define constant $sun-path-size = 104;
 
 // Whether a unix domain socket address may be "abstract": a name that starts with a NUL

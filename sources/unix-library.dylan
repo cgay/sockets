@@ -50,6 +50,7 @@ define module socket-shared
     receive-bytes,
     receive-byte,
     send-bytes,
+    $msg-dontroute, $msg-eor, $msg-oob, $msg-peek, $msg-waitall,
 
     // Waiting and timeouts
     <timeout>,

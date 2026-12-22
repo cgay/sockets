@@ -721,21 +721,24 @@ end method;
 // address and port.
 define method receive-bytes
     (sock :: <socket>,
-     #key count :: <uint?>, buffer, timeout :: <timeout> = sock.socket-timeout)
+     #key count :: <uint?>, buffer, timeout :: <timeout> = sock.socket-timeout,
+          flags :: <uint> = 0)
  => (nbytes :: <uint>, peer-address == #f, peer-port == #f)
   if (buffer)
     socket-error("the buffer: argument to receive-bytes may only be used with a socket"
                    " descriptor; a <socket> always uses its own input buffer");
   end;
   receive-bytes(socket-descriptor(sock),
-                count: count, buffer: sock.socket-input-buffer, timeout: timeout)
+                count: count, buffer: sock.socket-input-buffer, timeout: timeout,
+                flags: flags)
 end method;
 
 // Low-level version for socket descriptors, which have no buffer of their own, so the
 // caller must pass one.
 define method receive-bytes
     (sock-fd :: <uint>,
-     #key count :: <uint?>, buffer :: false-or(<socket-buffer>), timeout :: <timeout>)
+     #key count :: <uint?>, buffer :: false-or(<socket-buffer>), timeout :: <timeout>,
+          flags :: <uint> = 0)
  => (nbytes :: <uint>, peer-address == #f, peer-port == #f)
   let buf :: <socket-buffer>
     = buffer | socket-error("receive-bytes requires a buffer: argument when called"
@@ -744,9 +747,10 @@ define method receive-bytes
   // repeatedly slide or grow the buffer inside the loop.
   buffer-ensure-space(buf, count: count);
   let deadline = timeout-deadline(timeout);
-  let flags = 0;                // TODO
+  // Peeking again would only get the same data again, so don't try to get `count` bytes.
+  let peek? = logand(flags, $msg-peek) ~= 0;
   iterate loop (got :: <uint> = 0)
-    if (got > 0 & (~count | got >= count))
+    if (got > 0 & (~count | got >= count | peek?))
       values(got, #f, #f)
     else
       if (buf.buffer-full-at-end?)
@@ -754,7 +758,7 @@ define method receive-bytes
       end;
       let n :: <integer>
         = call-when-ready
-            ("recv", sock-fd, $pollin, deadline, timeout,
+            ("recv", sock-fd, receive-poll-events(flags), deadline, timeout,
              method ()
                // Re-read the buffer state each time because buffer-ensure-space may
                // have replaced the data vector or moved the data.
@@ -782,19 +786,26 @@ define method receive-bytes
   end
 end method;
 
+// Return the poll event that says that receiving with the given flags won't wait.
+define function receive-poll-events (flags :: <uint>) => (events :: <uint>)
+  iff(logand(flags, $msg-oob) ~= 0, $pollpri, $pollin)
+end function;
+
 // UDP server sockets call POSIX recvfrom and return the peer address+port.  Each call
 // receives exactly one datagram, which is appended to the input buffer at buffer-epos.
 // If the datagram is larger than the free space in the buffer the excess is discarded by
 // the OS, so `count` may be used to request a minimum amount of free space.
 define method receive-bytes
     (sock :: <udp-server-socket>,
-     #key count :: <uint?>, buffer, timeout :: <timeout> = sock.socket-timeout)
+     #key count :: <uint?>, buffer, timeout :: <timeout> = sock.socket-timeout,
+          flags :: <uint> = 0)
  => (nbytes :: <uint>, peer-addr :: <socket-address>, peer-port :: <port>)
-  receive-datagram(sock, count, buffer, timeout)
+  receive-datagram(sock, count, buffer, timeout, flags)
 end method;
 
 define function receive-datagram
-    (sock :: <server-socket>, count :: <uint?>, buffer, timeout :: <timeout>)
+    (sock :: <server-socket>, count :: <uint?>, buffer, timeout :: <timeout>,
+     flags :: <uint>)
  => (nbytes :: <uint>, peer-addr :: <socket-address>, peer-port :: <port>)
   if (buffer)
     socket-error("the buffer: argument to receive-bytes may only be used with a socket"
@@ -804,14 +815,13 @@ define function receive-datagram
   let buf :: <socket-buffer> = sock.socket-input-buffer;
   buffer-ensure-space(buf, count: count);
   let deadline = timeout-deadline(timeout);
-  let flags = 0;                // TODO
   with-stack-structure (storage :: <sockaddr-storage*>)
     clear-memory!(storage, size-of(<sockaddr-storage>));
     with-stack-structure (sockaddr-len :: <socklen-t*>)
       pointer-value(sockaddr-len) := size-of(<sockaddr-storage>);
       let nbytes :: <integer>
         = call-when-ready
-            ("recvfrom", fd, $pollin, deadline, timeout,
+            ("recvfrom", fd, receive-poll-events(flags), deadline, timeout,
              method ()
                pointer-value(sockaddr-len) := size-of(<sockaddr-storage>);
                let data :: <byte-vector> = buf.buffer-data;
@@ -839,10 +849,10 @@ end function;
 define method send-bytes
     (sock-fd :: <uint>, bytes :: <bytes>,
      #key start :: <uint> = 0, end: epos :: <uint> = bytes.size,
-          address :: <socket-address?>, port :: <port?>, timeout :: <timeout>)
+          address :: <socket-address?>, port :: <port?>, timeout :: <timeout>,
+          flags :: <uint> = 0)
  => ()
   let deadline = timeout-deadline(timeout);
-  let flags = 0;                // TODO
   let sent :: <integer> = 0;
   // Record how much was sent in any error, so that the caller can send the rest.
   let handler <socket-error>

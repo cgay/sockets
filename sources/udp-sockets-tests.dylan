@@ -51,6 +51,21 @@ define test test-udp-receive-timeout ()
   end;
 end test;
 
+define test test-udp-peek ()
+  with-socket (server = make(<udp-server-socket>, address: "127.0.0.1", port: 0),
+               client = make(<udp-client-socket>,
+                             address: "127.0.0.1", port: server.socket-port))
+    send-bytes(client, "hello", flags: $msg-eor); // has no effect for UDP
+    let (n, address1, port1) = receive-bytes(server, flags: $msg-peek, timeout: 5);
+    assert-equal(5, n);
+    let (n, address2, port2) = receive-bytes(server, timeout: 5);
+    assert-equal(5, n);
+    assert-true(address-equal?(address1, address2));
+    assert-equal(port1, port2);
+    assert-equal("hellohello", buffered-string(server));
+  end;
+end test;
+
 define test test-udp-host-address ()
   // Connecting to the first address fails because it isn't valid.
   let host = make(<host>, name: "test", addresses: #["1:2", "127.0.0.1"]);

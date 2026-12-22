@@ -173,6 +173,10 @@ define generic accept
 // `<socket-timeout-error>` if all the data can't be sent within `timeout` seconds, which
 // defaults to the socket's timeout. Some of the data may have been sent by then;
 // `socket-error-bytes-sent` returns how much.
+//
+// The methods in this library also accept `flags:`, a logior of $msg-* constants. It isn't
+// in the generic function's parameter list, here or for `receive-bytes`, because then every
+// method on a user's subclass of <socket> would be required to accept it.
 define open generic send-bytes
     (sock :: <socket-designator>, bytes :: <bytes>,
      #key start, end: epos, address, port, timeout)
@@ -181,10 +185,11 @@ define open generic send-bytes
 define method send-bytes
     (sock :: <socket>, bytes :: <bytes>,
      #key start :: <uint> = 0, end: epos :: <uint> = bytes.size, address, port,
-          timeout :: <timeout> = sock.socket-timeout)
+          timeout :: <timeout> = sock.socket-timeout, flags :: <uint> = 0)
  => ()
   send-bytes(socket-descriptor(sock), bytes,
-             start: start, end: epos, address: address, port: port, timeout: timeout)
+             start: start, end: epos, address: address, port: port, timeout: timeout,
+             flags: flags)
 end method;
 
 // Read data available on the socket into `sock`s buffer.  On exit, the socket's input

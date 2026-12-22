@@ -202,6 +202,12 @@ define c-function c-accept
   result peer-fd :: <c-int>;    // -1 = error
 end c-function;
 
+// Values for the `flags` argument to send, recv, etc. that are the same on Linux, Darwin, and
+// FreeBSD. The others are in the *-constants.dylan files.
+define constant $msg-oob       = 1;
+define constant $msg-peek      = 2;
+define constant $msg-dontroute = 4;
+
 define c-function c-recv
   c-name: "recv";
   parameter sock-fd :: <c-int>;

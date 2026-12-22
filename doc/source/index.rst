@@ -338,7 +338,7 @@ buffer. It's up to the caller to consume the data, as described under
 
    Sends all of the given bytes.
 
-   :signature: send-bytes *socket* *bytes* #key *start* *end* *address* *port* *timeout* => ()
+   :signature: send-bytes *socket* *bytes* #key *start* *end* *address* *port* *timeout* *flags* => ()
    :parameter socket: An instance of :class:`<socket>`, or a socket descriptor.
    :parameter bytes: An instance of :const:`<bytes>`.
    :parameter #key start: The index of the first byte to send. The default is 0.
@@ -349,6 +349,8 @@ buffer. It's up to the caller to consume the data, as described under
    :parameter #key port: The port to send to, if *address* is an IP address.
    :parameter #key timeout: A :const:`<timeout>`. The default is the socket's
      :func:`socket-timeout`, or ``#f`` for a descriptor.
+   :parameter #key flags: A ``logior`` of the constants described under `Flags`_. The default
+     is 0.
    :conditions: :class:`<socket-timeout-error>` if the bytes can't all be sent in time, in
      which case some of them may have been sent. :class:`<connection-reset-error>` if the peer
      has closed the connection. :func:`socket-error-bytes-sent` returns how many bytes were
@@ -361,7 +363,7 @@ buffer. It's up to the caller to consume the data, as described under
 
    Receives data and adds it to the end of the input buffer.
 
-   :signature: receive-bytes *socket* #key *count* *buffer* *timeout* => *nbytes* *peer-address* *peer-port*
+   :signature: receive-bytes *socket* #key *count* *buffer* *timeout* *flags* => *nbytes* *peer-address* *peer-port*
    :parameter socket: An instance of :class:`<socket>`, or a socket descriptor.
    :parameter #key count: The number of bytes to receive. By default this returns as soon as
      any data arrives. For a datagram server socket this is instead the minimum amount of
@@ -371,9 +373,11 @@ buffer. It's up to the caller to consume the data, as described under
      descriptor, and not allowed for a :class:`<socket>`, which has its own.
    :parameter #key timeout: A :const:`<timeout>`. The default is the socket's
      :func:`socket-timeout`, or ``#f`` for a descriptor.
+   :parameter #key flags: A ``logior`` of the constants described under `Flags`_. The default
+     is 0.
    :value nbytes: The number of bytes received by this call. For a connection, 0 means end of
      input: the peer closed the connection or shut down its output. It is less than *count*
-     only if end of input was reached.
+     only if end of input was reached or :const:`$msg-peek` was used.
    :value peer-address: For a datagram server socket, the sender's
      :class:`<socket-address>`. Otherwise ``#f``.
    :value peer-port: For a datagram server socket, the sender's port. Otherwise ``#f``.
@@ -466,6 +470,39 @@ buffer. It's up to the caller to consume the data, as described under
    :equivalent: ``type-union(<byte-vector>, <byte-string>, <buffer>)``
 
    ``<buffer>`` is the class that streams use for their buffers.
+
+Flags
+~~~~~
+
+These are for the ``flags:`` argument to :gf:`send-bytes` and :gf:`receive-bytes`. They are rarely
+needed. A method that you write for your own subclass of :class:`<socket>` need not accept
+``flags:``.
+
+.. constant:: $msg-peek
+
+   ``MSG_PEEK``. Receive data without removing it from the OS's receive buffer, so that it will
+   be received again. It is still added to the input buffer. To avoid having it there twice,
+   set :gf:`buffer-epos` back to its earlier value after looking at the data.
+
+.. constant:: $msg-oob
+
+   ``MSG_OOB``. Send or receive urgent ("out-of-band") data. TCP supports only one byte of it at
+   a time: the last byte that was sent with this flag. See also :const:`$so-oobinline`.
+
+.. constant:: $msg-waitall
+
+   ``MSG_WAITALL``. Receive all the data that was requested. It has no effect on a
+   :class:`<socket>`, only on a descriptor that is in blocking mode. Use ``count:`` instead.
+
+.. constant:: $msg-dontroute
+
+   ``MSG_DONTROUTE``. Send only to hosts on a directly connected network. See also
+   :const:`$so-dontroute`.
+
+.. constant:: $msg-eor
+
+   ``MSG_EOR``. Marks the end of a record. TCP and UDP sockets don't have records, and on macOS
+   and FreeBSD it is an error to use this with TCP.
 
 Input buffers
 ~~~~~~~~~~~~~

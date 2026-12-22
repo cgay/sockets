@@ -133,6 +133,34 @@ define test test-tcp-receive-bytes-descriptor ()
   end);
 end test;
 
+define test test-tcp-receive-bytes-peek ()
+  call-with-tcp-pair("127.0.0.1", method (client, peer, close-client)
+    let buf = peer.socket-input-buffer;
+    send-bytes(client, "abc");
+    assert-equal(3, receive-bytes(peer, flags: $msg-peek, timeout: 5));
+    assert-equal("abc", buffered-string(peer));
+    assert-equal(3, receive-bytes(peer, flags: $msg-peek, count: 10, timeout: 5),
+                 "doesn't wait for count: bytes");
+    buf.buffer-epos := buf.buffer-bpos;
+    assert-equal(3, receive-bytes(peer, timeout: 5), "the data is still there");
+    assert-equal("abc", buffered-string(peer));
+    assert-signals(<socket-timeout-error>,
+                   receive-bytes(peer, flags: $msg-peek, timeout: 0));
+  end);
+end test;
+
+define test test-tcp-out-of-band ()
+  call-with-tcp-pair("127.0.0.1", method (client, peer, close-client)
+    send-bytes(client, "!", flags: $msg-oob);
+    assert-equal(1, receive-bytes(peer, flags: $msg-oob, timeout: 5));
+    assert-equal("!", buffered-string(peer));
+    peer.socket-input-buffer.buffer-bpos := peer.socket-input-buffer.buffer-epos;
+    send-bytes(client, "abc", flags: $msg-dontroute);
+    assert-equal(3, receive-bytes(peer, count: 3, timeout: 5, flags: $msg-waitall));
+    assert-equal("abc", buffered-string(peer), "urgent data is separate");
+  end);
+end test;
+
 define test test-tcp-receive-byte ()
   call-with-tcp-pair("127.0.0.1", method (client, peer, close-client)
     send-bytes(client, "ab");
