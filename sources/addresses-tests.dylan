@@ -85,3 +85,72 @@ define test test-host-address ()
   assert-equal("localhost", make(<host>, name: "localhost").address-string);
   assert-signals(<socket-error>, make(<host>, name: "nowhere", addresses: #[]));
 end test;
+
+define test test-ip-addresses ()
+  let v4 = make(<socket-address>, string: "127.0.0.1");
+  assert-instance?(<ipv4-address>, v4);
+  assert-equal("127.0.0.1", v4.address-string);
+  assert-equal("127.0.0.1", as(<string>, v4));
+  assert-equal("127.0.0.1:80", host-port-string(v4, 80));
+  let v6 = make(<socket-address>, string: "::1");
+  assert-instance?(<ipv6-address>, v6);
+  assert-equal("::1", v6.address-string);
+  assert-false(v6.address-zone);
+  assert-equal("[::1]:80", host-port-string(v6, 80));
+  assert-instance?(<ipv4-address>, make(<ip-address>, string: "127.0.0.1"));
+  assert-instance?(<ipv6-address>, make(<ip-address>, string: "::1"));
+end test;
+
+define test test-address-zone ()
+  let addr = make(<ipv6-address>, string: "fe80::1", zone: "eth0");
+  assert-equal("eth0", addr.address-zone);
+  assert-equal("fe80::1", addr.address-string);
+  assert-equal("[fe80::1%eth0]:80", host-port-string(addr, 80));
+  assert-false(address-equal?(addr, make(<ipv6-address>, string: "fe80::1")));
+  assert-false(address-equal?(addr, make(<ipv6-address>, string: "fe80::1", zone: "lo")));
+end test;
+
+define test test-address-equal? ()
+  local method addr (string) make(<socket-address>, string: string) end;
+  assert-true(address-equal?(addr("127.0.0.1"), addr("127.0.0.1")));
+  assert-false(address-equal?(addr("127.0.0.1"), addr("127.0.0.2")));
+  assert-true(address-equal?(addr("::1"), addr("::1")));
+  assert-false(address-equal?(addr("::1"), addr("::2")));
+  assert-false(address-equal?(addr("/a"), addr("/b")));
+  assert-false(address-equal?(addr("127.0.0.1"), addr("::1")), "different classes");
+  local method host (name, #rest addresses)
+          make(<host>, name: name, addresses: addresses)
+        end;
+  assert-true(address-equal?(host("a", "127.0.0.1", "::1"), host("a", "::1", "127.0.0.1")),
+              "the order of a host's addresses doesn't matter");
+  assert-false(address-equal?(host("a", "::1"), host("b", "::1")));
+  assert-false(address-equal?(host("a", "::1"), host("a", "::1", "127.0.0.1")));
+end test;
+
+define test test-address-family ()
+  assert-equal($af-inet, address-family(make(<ipv4-address>, string: "127.0.0.1")));
+  assert-equal($af-inet6, address-family(make(<ipv6-address>, string: "::1")));
+  assert-equal($af-unix, address-family(make(<unix-address>, string: "/tmp/x")));
+  assert-equal($af-inet6,
+               address-family(make(<host>, name: "a", addresses: #["::1", "127.0.0.1"])),
+               "a host uses its first address");
+end test;
+
+define test test-wildcard-address? ()
+  assert-true(wildcard-address?(make(<ipv4-address>, string: "0.0.0.0")));
+  assert-true(wildcard-address?(make(<ipv6-address>, string: "::")));
+  assert-false(wildcard-address?(make(<ipv4-address>, string: "127.0.0.1")));
+  assert-false(wildcard-address?(make(<ipv6-address>, string: "::1")));
+  assert-false(wildcard-address?(make(<unix-address>, string: "/tmp/x")));
+end test;
+
+define test test-invalid-ip-address ()
+  assert-signals(<invalid-ip-address>, make(<ip-address>, string: "/tmp/x"));
+  // These look enough like IP addresses to make one, but the OS rejects them.
+  for (string in #["1.2.3.4.5", "256.0.0.1", "1:2"])
+    assert-signals(<invalid-ip-address>,
+                   make(<tcp-client-socket>, address: string, port: 80), string);
+    assert-signals(<invalid-ip-address>,
+                   make(<udp-server-socket>, address: string, port: 0), string);
+  end;
+end test;

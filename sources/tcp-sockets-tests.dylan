@@ -62,6 +62,41 @@ define test test-tcp-receive-line-ipv6 ()
   check-receive-lines("::1");
 end test;
 
+define test test-tcp-send-bytes-types ()
+  call-with-tcp-pair("127.0.0.1", method (client, peer, close-client)
+    let string = "-abc-";
+    for (class in list(<byte-string>, <byte-vector>, <buffer>))
+      let bytes = make(class, size: string.size);
+      copy-bytes(bytes, 0, string, 0, string.size);
+      assert-instance?(<bytes>, bytes);
+      send-bytes(client, bytes, start: 1, end: 4);
+      send-bytes(client, "\n");
+      assert-equal("abc", receive-line(peer), "send %=", class);
+    end;
+    assert-false(instance?(#[1, 2], <bytes>));
+  end);
+end test;
+
+define test test-tcp-addresses-and-ports ()
+  with-socket (server = make(<tcp-server-socket>, address: "127.0.0.1", port: 0),
+               client = make(<tcp-client-socket>,
+                             address: "127.0.0.1", port: server.socket-port))
+    let (peer, peer-address, peer-port) = accept(server);
+    with-socket (peer = peer)
+      assert-equal("127.0.0.1", client.socket-address.address-string);
+      assert-equal(server.socket-port, client.socket-port, "a client has the server's port");
+      let (client-address, client-port) = host-and-port(client);
+      assert-equal("127.0.0.1", client-address.address-string);
+      assert-equal(client-port, peer-port, "accept returns the client's port");
+      assert-true(address-equal?(client-address, peer-address));
+      assert-equal(client-port, peer.socket-port);
+      assert-true(address-equal?(client-address, peer.socket-address));
+      let (_, port) = host-and-port(peer.socket-descriptor);
+      assert-equal(server.socket-port, port, "local port of an accepted socket");
+    end;
+  end;
+end test;
+
 define test test-tcp-receive-bytes-count ()
   call-with-tcp-pair("127.0.0.1", method (client, peer, close-client)
     // Larger than the default buffer so the buffer must grow.
