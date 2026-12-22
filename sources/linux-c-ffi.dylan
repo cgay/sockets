@@ -70,9 +70,9 @@ define c-struct <sockaddr-in6>
   pointer-type-name: <sockaddr-in6*>;
 end c-struct;
 
-ignore(sin6-family, sin6-port, sin6-flowinfo, sin6-addr, sin6-scope-id,
+ignore(sin6-family, sin6-port, sin6-flowinfo, sin6-addr,
        sin6-family-setter, sin6-port-setter, sin6-flowinfo-setter,
-       sin6-addr-setter, sin6-scope-id-setter);
+       sin6-addr-setter);
 
 // Linux sockaddr structs have no length field, so there is nothing to do.
 define inline function set-sockaddr-length

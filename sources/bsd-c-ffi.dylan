@@ -81,9 +81,9 @@ define c-struct <sockaddr-in6>
   pointer-type-name: <sockaddr-in6*>;
 end c-struct;
 
-ignore(sin6-len, sin6-family, sin6-port, sin6-flowinfo, sin6-addr, sin6-scope-id,
+ignore(sin6-len, sin6-family, sin6-port, sin6-flowinfo, sin6-addr,
        sin6-len-setter, sin6-family-setter, sin6-port-setter, sin6-flowinfo-setter,
-       sin6-addr-setter, sin6-scope-id-setter);
+       sin6-addr-setter);
 
 // Store the length of the specific sockaddr struct in the generic storage. BSD systems
 // have a length byte in the struct.

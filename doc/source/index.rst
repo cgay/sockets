@@ -701,7 +701,8 @@ Wherever a socket needs an address a string may be used. It is converted with
      * If it contains only digits and periods, :class:`<ipv4-address>`.
      * Otherwise it is a host name and the result is a :class:`<host>`.
 
-   ``as(<string>, address)`` converts an address back to a string.
+   ``as(<string>, address)`` converts an address back to a string, including the zone of an
+   IPv6 address.
 
 .. class:: <ip-address>
    :abstract:
@@ -731,10 +732,11 @@ Wherever a socket needs an address a string may be used. It is converted with
 
    :superclasses: :class:`<ip-address>`
 
-   :keyword required string: The text of the address, without a zone. It isn't checked until
-     the address is used, when :class:`<invalid-ip-address>` is signalled if it isn't valid.
-   :keyword zone: The zone, a string such as ``"eth0"``, or ``#f``, the default. See
-     :gf:`address-zone`.
+   :keyword required string: The text of the address. It may include a zone, as in
+     ``"fe80::1%eth0"``. It isn't checked until the address is used, when
+     :class:`<invalid-ip-address>` is signalled if it isn't valid.
+   :keyword zone: The zone, a string such as ``"eth0"``, or ``#f``, the default. This is
+     another way to supply it. See :gf:`address-zone`.
 
 .. class:: <unix-address>
 
@@ -808,8 +810,10 @@ Wherever a socket needs an address a string may be used. It is converted with
    :parameter address: An instance of :class:`<ipv6-address>`.
    :value zone: An instance of ``<string>``, or ``#f``.
 
-   The zone is only used to display and compare addresses. It is not passed to the OS when
-   connecting, and the addresses that this library returns never have one.
+   A zone is the name of an interface, such as ``"eth0"``, or its number, such as ``"2"``. A
+   link-local address (one that starts with ``fe80:``) can't be used without one. Using an
+   address with a zone that doesn't exist signals :class:`<socket-error>`. Link-local
+   addresses that this library returns have the zone that the OS reported.
 
 .. function:: address-family
 

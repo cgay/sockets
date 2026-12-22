@@ -25,9 +25,29 @@ define abstract class <ip-address> (<socket-address>) end;
 
 define class <ipv4-address> (<ip-address>) end;
 
+// The zone says which network interface a link-local address belongs to. It is either the
+// name of an interface or its number, in decimal.
 define class <ipv6-address> (<ip-address>)
   constant slot address-zone :: false-or(<string>) = #f, init-keyword: zone:;
 end class;
+
+// Accept a zone in the string, as in "fe80::1%eth0", and move it to the address-zone slot.
+define method make
+    (class == <ipv6-address>, #rest initargs, #key string :: <string>, zone)
+ => (addr :: <ipv6-address>)
+  let percent = position(string, '%');
+  if (percent)
+    let string-zone = copy-sequence(string, start: percent + 1);
+    if (string-zone.empty? | (zone & zone ~= string-zone))
+      error(make(<invalid-ip-address>,
+                 format-string: "%= has an empty zone or doesn't match the zone %=",
+                 format-arguments: list(string, zone)));
+    end;
+    next-method(class, string: copy-sequence(string, end: percent), zone: string-zone)
+  else
+    next-method()
+  end
+end method;
 
 // The host name is stored in the inherited address-string slot.
 define class <host> (<socket-address>)
@@ -156,6 +176,15 @@ define method as
   addr.address-string
 end method;
 
+// Include the zone so that the result can be converted back to the same address.
+define method as
+    (class == <string>, addr :: <ipv6-address>) => (presentation-address :: <string>)
+  let zone = addr.address-zone;
+  iff(zone,
+      concatenate(addr.address-string, "%", zone),
+      addr.address-string)
+end method;
+
 define method print-object
     (addr :: <socket-address>, stream :: <stream>) => ()
   printing-object (addr, stream)
@@ -187,9 +216,7 @@ end method;
 
 define method host-port-string
     (addr :: <ipv6-address>, port :: <port>) => (string :: <string>)
-  let zone = addr.address-zone;
-  let z = iff(zone, concatenate("%", zone), "");
-  concatenate("[", addr.address-string, z, "]:", port.integer-to-string)
+  concatenate("[", as(<string>, addr), "]:", port.integer-to-string)
 end method;
 
 define method host-port-string

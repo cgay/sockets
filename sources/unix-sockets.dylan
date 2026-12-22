@@ -585,6 +585,45 @@ define function inet-pton (src :: <ip-address>, dst :: <c-char*>) => ()
   end;
 end function;
 
+// Return the scope id, for a sockaddr_in6, that corresponds to an IPv6 address's zone.
+define function zone-scope-id (zone :: false-or(<string>)) => (scope-id :: <uint>)
+  if (~zone)
+    0
+  else
+    let index = with-c-string (name = zone)
+                  c-if-nametoindex(name)
+                end;
+    if (index > 0)
+      index
+    elseif (~zone.empty? & zone.size < 10 & every?(decimal-digit?, zone))
+      string-to-integer(zone)
+    else
+      socket-error("there is no network interface named %=", zone);
+    end
+  end
+end function;
+
+// Return the zone that corresponds to the scope id in a sockaddr_in6: the name of the
+// interface, or its number if it has no name. 0 means there is no zone.
+define function scope-id-zone (scope-id :: <uint>) => (zone :: false-or(<string>))
+  if (scope-id > 0)
+    with-c-string (name = make(<byte-string>, size: $if-namesize, fill: '\0'))
+      if (null-pointer?(c-if-indextoname(scope-id, name)))
+        integer-to-string(scope-id)
+      else
+        as(<byte-string>, name) // makes a copy
+      end
+    end
+  end
+end function;
+
+define function make-ipv6-address
+    (sin6 :: <sockaddr-in6*>) => (addr :: <ipv6-address>)
+  make(<ipv6-address>,
+       string: inet-ntop($af-inet6, pointer-cast(<c-char*>, sin6.sin6-addr*)),
+       zone: scope-id-zone(sin6.sin6-scope-id))
+end function;
+
 define function bind
     (sock-fd :: <integer>, addr :: <socket-address>, port :: <port?>) => ()
   with-sockaddr (sockaddr, ptr-type = addr, port)
@@ -631,9 +670,7 @@ define function sockaddr-address-and-port
              c-ntohs(sin.sin-port));
     $af-inet6 =>
       let sin6 = pointer-cast(<sockaddr-in6*>, storage);
-      values(make(<ipv6-address>,
-                  string: inet-ntop($af-inet6, pointer-cast(<c-char*>, sin6.sin6-addr*))),
-             c-ntohs(sin6.sin6-port));
+      values(make-ipv6-address(sin6), c-ntohs(sin6.sin6-port));
     $af-unix =>
       values(make(<unix-address>,
                   string: sun-path(pointer-cast(<sockaddr-un*>, storage), length)),
@@ -836,6 +873,9 @@ define not-inline function initialize-sockaddr-storage
   if (port-setter)
     port-setter(c-htons(port | 0), sockaddr);
     inet-pton(addr, pointer-cast(<c-char*>, sockaddr.addr*));
+    if (instance?(addr, <ipv6-address>))
+      sin6-scope-id(sockaddr) := zone-scope-id(addr.address-zone);
+    end;
   else
     sockaddr.sun-path := addr.address-string; // unix addresses have no port
   end;
@@ -957,16 +997,18 @@ define method get-address-info
       block ()
         let info :: <addrinfo*> = raw-infos[0];
         while (~null-pointer?(info))
-          let family = info.ai-family;
-          let addr*
-            = select (family)
-                $af-inet  => sin-addr*(pointer-cast(<sockaddr-in*>, info.ai-addr));
-                $af-inet6 => sin6-addr*(pointer-cast(<sockaddr-in6*>, info.ai-addr));
-                otherwise => #f;  // Not an IP address; skip it.
+          let address
+            = select (info.ai-family)
+                $af-inet =>
+                  let sin = pointer-cast(<sockaddr-in*>, info.ai-addr);
+                  make(<ipv4-address>,
+                       string: inet-ntop($af-inet, pointer-cast(<c-char*>, sin.sin-addr*)));
+                $af-inet6 =>
+                  make-ipv6-address(pointer-cast(<sockaddr-in6*>, info.ai-addr));
+                otherwise =>
+                  #f;           // Not an IP address; skip it.
               end;
-          if (addr*)
-            let address = make(<socket-address>,
-                               string: inet-ntop(family, pointer-cast(<c-char*>, addr*)));
+          if (address)
             add!(infos, make(<address-info>, socket-address: address));
           end;
           info := info.ai-next;

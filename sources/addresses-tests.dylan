@@ -113,6 +113,76 @@ define test test-address-zone ()
   assert-false(address-equal?(addr, make(<ipv6-address>, string: "fe80::1", zone: "lo")));
 end test;
 
+define test test-address-zone-in-string ()
+  let addr = make(<socket-address>, string: "fe80::1%eth0");
+  assert-instance?(<ipv6-address>, addr);
+  assert-equal("fe80::1", addr.address-string);
+  assert-equal("eth0", addr.address-zone);
+  assert-equal("fe80::1%eth0", as(<string>, addr));
+  assert-equal("::1", as(<string>, make(<ipv6-address>, string: "::1")));
+  assert-true(address-equal?(addr, make(<ipv6-address>, string: "fe80::1", zone: "eth0")));
+  assert-equal("eth0", make(<ipv6-address>, string: "fe80::1%eth0", zone: "eth0").address-zone);
+  assert-signals(<invalid-ip-address>, make(<ipv6-address>, string: "fe80::1%"));
+  assert-signals(<invalid-ip-address>,
+                 make(<ipv6-address>, string: "fe80::1%eth0", zone: "lo"));
+end test;
+
+// Return a link-local address of this machine, with its zone, or #f if there isn't one or we
+// don't know how to find it.
+define function link-local-address () => (address :: false-or(<string>))
+  select ($os-name)
+    #"darwin", #"freebsd" =>
+      "fe80::1%lo0";            // always present
+    #"linux" =>
+      // Each line has the address as 32 hex digits, interface number, prefix length, scope,
+      // flags, and interface name.
+      block (return)
+        with-open-file (stream = "/proc/net/if_inet6")
+          while (#t)
+            let line = read-line(stream);
+            if (copy-sequence(line, end: 4) = "fe80")
+              let groups = map(method (i) copy-sequence(line, start: i, end: i + 4) end,
+                               range(from: 0, below: 32, by: 4));
+              let zone = last(split(line, ' '));
+              return(concatenate(join(groups, ":"), "%", zone));
+            end;
+          end;
+        end;
+      exception (<end-of-stream-error>)
+        #f
+      exception (<file-system-error>)
+        #f                      // no IPv6
+      end;
+    otherwise =>
+      #f;
+  end
+end function;
+
+define test test-link-local-address
+    (when: method ()
+             values(link-local-address() ~= #f, "this machine has no link-local address")
+           end)
+  let string = link-local-address();
+  let zone = as(<socket-address>, string).address-zone;
+  with-socket (server = make(<tcp-server-socket>, address: string, port: 0),
+               client = make(<tcp-client-socket>,
+                             address: string, port: server.socket-port, timeout: 5))
+    let (peer, peer-address) = accept(server, timeout: 5);
+    with-socket (peer = peer)
+      assert-equal(zone, peer-address.address-zone, "accept returns the zone");
+      assert-equal(zone, host-and-port(client).address-zone);
+    end;
+  end;
+  let addresses = resolve-host(string);
+  assert-equal(1, addresses.size);
+  assert-equal(zone, addresses[0].address-zone, "resolve-host returns the zone");
+end test;
+
+define test test-unknown-zone ()
+  assert-signals(<socket-error>,
+                 make(<tcp-client-socket>, address: "fe80::1%no-such-if", port: 80));
+end test;
+
 define test test-address-equal? ()
   local method addr (string) make(<socket-address>, string: string) end;
   assert-true(address-equal?(addr("127.0.0.1"), addr("127.0.0.1")));

@@ -41,6 +41,25 @@ define c-function c-ntohs       // network to host short
   result netshort :: <c-unsigned-short>;
 end c-function;
 
+// Returns the number of the network interface with the given name, or 0 if there is none.
+define c-function c-if-nametoindex
+  c-name: "if_nametoindex";
+  parameter name :: <c-char*>;
+  result index :: <c-unsigned-int>;
+end c-function;
+
+// Stores the name of the interface with the given number in `name`, which must have room
+// for $if-namesize bytes.
+define c-function c-if-indextoname
+  c-name: "if_indextoname";
+  parameter index :: <c-unsigned-int>;
+  parameter name  :: <c-char*>;
+  result name-or-null :: <c-char*>; // NULL = error
+end c-function;
+
+// IF_NAMESIZE, which includes the terminating NUL. The same on Linux, Darwin, and FreeBSD.
+define constant $if-namesize = 16;
+
 // --------------------------------------------------------------------------------
 // Sockets interfaces
 
