@@ -1,0 +1,58 @@
+name: build-and-test
+
+on:
+  push:
+    # all branches
+    paths-ignore:
+      - 'doc/**'
+      - '**.md'
+  pull_request:
+    branches:
+      - main
+    paths-ignore:
+      - 'doc/**'
+      - '**.md'
+
+  # This enables the Run Workflow button on the Actions tab.
+  workflow_dispatch:
+
+jobs:
+  build-and-test:
+    runs-on: ${{ matrix.os }}
+
+    strategy:
+      # Show the results for every platform even if one fails.
+      fail-fast: false
+      matrix:
+        os: [ ubuntu-latest, macos-latest ]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Open Dylan
+        uses: dylan-lang/install-opendylan@v3
+
+      - name: Install dependencies
+        run: deft update
+
+      # This includes the examples and benchmarks, to make sure that they compile.
+      - name: Build everything
+        run: deft build --all
+
+      - name: Build test runner
+        run: deft build testworks-run
+
+      # The test suite is a shared library, which `deft test` doesn't run.
+      - name: Run sockets-test-suite
+        run: |
+          case "$(uname -s)" in
+            Darwin) suite=libsockets-test-suite.dylib ;;
+            *)      suite=libsockets-test-suite.so ;;
+          esac
+          _build/bin/testworks-run --load "$suite" --report surefire --report-file _build/TEST-sockets.xml
+
+      - name: Publish test report
+        if: success() || failure()
+        uses: mikepenz/action-junit-report@v4
+        with:
+          report_paths: '**/_build/TEST-*.xml'
