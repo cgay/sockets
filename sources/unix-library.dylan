@@ -45,7 +45,6 @@ define module socket-shared
 
     // Non-streaming read/write uses receive/send teriminology because read/write is
     // taken by the streams APIs.
-    // not yet: peek-byte, receive-byte
     receive-line, receive-line-bounds, $crlf-only, $lf-only, $crlf-or-lf,
     receive-bytes,
     receive-byte,

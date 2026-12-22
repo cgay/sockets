@@ -328,28 +328,6 @@ define method receive-line-bounds
   end iterate
 end method;
 
-/*
-define method peek-byte
-    (sock :: <tcp-client-socket>) => (byte :: false-or(<integer>))
-  let buf :: <socket-buffer> = sock.socket-input-buffer;
-  let bpos :: <uint> = buf.buffer-bpos;
-  let epos :: <uint> = buf.buffer-epos;
-  let data :: <vector> = buf.buffer-data;
-  if (bpos < epos)
-    as(<integer>, data[bpos])   // not empty \o/
-  else
-    if (epos == data.size)
-      buffer-ensure-space(buf);
-      data := buf.buffer-data;
-      bpos := buf.buffer-bpos;
-    end;
-    if (receive-bytes(sock) > 0)
-      as(<integer>, data[bpos])
-    end
-  end
-end method;
-*/
-
 // Wait until `sock` is ready for input (if `input?` is true, the default) or output (if
 // `output?` is true), or until `timeout` seconds pass. #f, the default, means wait
 // forever, and 0 means only check, without waiting. Returns whether the socket is ready
