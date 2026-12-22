@@ -585,6 +585,24 @@ define function inet-pton (src :: <ip-address>, dst :: <c-char*>) => ()
   end;
 end function;
 
+define method address-bytes
+    (addr :: <ip-address>) => (bytes :: false-or(<byte-vector>))
+  block ()
+    with-stack-structure (storage :: <sockaddr-storage*>) // more than large enough
+      let ptr = pointer-cast(<c-char*>, storage);
+      inet-pton(addr, ptr);
+      let bytes = make(<byte-vector>, size: iff(instance?(addr, <ipv4-address>), 4, 16));
+      for (i from 0 below bytes.size)
+        // Mask because C chars may be signed.
+        bytes[i] := logand(as(<integer>, pointer-value(ptr, index: i)), #xff);
+      end;
+      bytes
+    end
+  exception (<invalid-ip-address>)
+    #f
+  end
+end method;
+
 // Return the scope id, for a sockaddr_in6, that corresponds to an IPv6 address's zone.
 define function zone-scope-id (zone :: false-or(<string>)) => (scope-id :: <uint>)
   if (~zone)

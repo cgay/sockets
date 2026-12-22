@@ -194,6 +194,11 @@ define test test-address-equal? ()
   assert-false(address-equal?(addr("127.0.0.1"), addr("127.0.0.2")));
   assert-true(address-equal?(addr("::1"), addr("::1")));
   assert-false(address-equal?(addr("::1"), addr("::2")));
+  assert-true(address-equal?(addr("::1"), addr("0:0:0:0:0:0:0:1")));
+  assert-true(address-equal?(addr("2001:DB8::a"), addr("2001:0db8:0::000A")));
+  assert-true(address-equal?(addr("::ffff:1.2.3.4"), addr("::ffff:102:304")));
+  assert-false(address-equal?(addr("::1%a"), addr("0::1%b")));
+  assert-false(address-equal?(addr("1:2"), addr("1:3")), "invalid addresses");
   assert-false(address-equal?(addr("/a"), addr("/b")));
   assert-false(address-equal?(addr("127.0.0.1"), addr("::1")), "different classes");
   local method host (name, #rest addresses)
@@ -201,6 +206,7 @@ define test test-address-equal? ()
         end;
   assert-true(address-equal?(host("a", "127.0.0.1", "::1"), host("a", "::1", "127.0.0.1")),
               "the order of a host's addresses doesn't matter");
+  assert-true(address-equal?(host("a", "::1", "::2"), host("a", "0::2", "0::1")));
   assert-false(address-equal?(host("a", "::1"), host("b", "::1")));
   assert-false(address-equal?(host("a", "::1"), host("a", "::1", "127.0.0.1")));
 end test;
@@ -217,6 +223,8 @@ end test;
 define test test-wildcard-address? ()
   assert-true(wildcard-address?(make(<ipv4-address>, string: "0.0.0.0")));
   assert-true(wildcard-address?(make(<ipv6-address>, string: "::")));
+  assert-true(wildcard-address?(make(<ipv6-address>, string: "0:0:0:0:0:0:0:0")));
+  assert-false(wildcard-address?(make(<ipv6-address>, string: "1:2")), "invalid address");
   assert-false(wildcard-address?(make(<ipv4-address>, string: "127.0.0.1")));
   assert-false(wildcard-address?(make(<ipv6-address>, string: "::1")));
   assert-false(wildcard-address?(make(<unix-address>, string: "/tmp/x")));

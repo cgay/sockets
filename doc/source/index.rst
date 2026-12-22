@@ -835,11 +835,13 @@ Wherever a socket needs an address a string may be used. It is converted with
    :value equal?: An instance of ``<boolean>``. Addresses of different classes are never equal.
      Hosts are equal if they have the same name and the same addresses in any order.
 
-   IPv6 addresses are compared as text, so ``"::1"`` and ``"0:0:0:0:0:0:0:1"`` are not equal.
+   IPv6 addresses are equal if they are the same address, even if they are written differently,
+   such as ``"::1"`` and ``"0:0:0:0:0:0:0:1"``. Zones are compared as text, so an interface's
+   name isn't equal to its number.
 
 .. generic-function:: wildcard-address?
 
-   Returns whether an address is ``"0.0.0.0"`` or ``"::"``, which mean all of the machine's
+   Returns whether an address is ``"0.0.0.0"`` or ``"::"`` (however it is written), which mean all of the machine's
    addresses when used for a server socket.
 
    :signature: wildcard-address? *address* => *wildcard?*

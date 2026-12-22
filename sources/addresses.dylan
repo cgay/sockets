@@ -239,8 +239,11 @@ end method;
 // --------------------------------------------------------------------------------
 // Address utilities
 
-// TODO: These utilities assume canonical string representation of IPv6 addresses.
-//       Should export an address-bytes(addr, #key order) function and use it here.
+// Return the bytes of an IP address in network order (4 for IPv4 or 16 for IPv6), or #f if
+// its string isn't a valid address. The same IPv6 address can be written in many ways, so
+// compare these rather than the strings.
+define generic address-bytes
+    (addr :: <ip-address>) => (bytes :: false-or(<byte-vector>));
 
 // I'm not a big believer in writing new methods on `=` because it can be difficult to
 // track down callers and make the calling code less clear.
@@ -252,14 +255,18 @@ end method;
 
 define method address-equal?
     (a1 :: <ipv4-address>, a2 :: <ipv4-address>) => (equal? :: <boolean>)
-  (a1 == a2)
-    | (a1.address-string = a2.address-string)
+  a1.address-string = a2.address-string
 end method;
 
 define method address-equal?
     (a1 :: <ipv6-address>, a2 :: <ipv6-address>) => (equal? :: <boolean>)
-  (a1.address-string = a2.address-string)
-    & (a1.address-zone = a2.address-zone)
+  (a1.address-zone = a2.address-zone)
+    & (a1.address-string = a2.address-string
+         | begin
+             let bytes1 = a1.address-bytes;
+             let bytes2 = a2.address-bytes;
+             bytes1 & bytes2 & bytes1 = bytes2
+           end)
 end method;
 
 define method address-equal?
@@ -268,15 +275,10 @@ define method address-equal?
     & begin
         let a1-addrs = a1.host-addresses;
         let a2-addrs = a2.host-addresses;
-        (a1-addrs.size == a2-addrs.size)
-          & begin
-              local method address-less? (addr1, addr2)
-                      addr1.address-string < addr2.address-string
-                    end;
-              every?(address-equal?,
-                     sort(a1-addrs, test: address-less?),
-                     sort(a2-addrs, test: address-less?))
-            end
+        local method subset? (addrs1, addrs2)
+                every?(rcurry(member?, addrs2, test: address-equal?), addrs1)
+              end;
+        subset?(a1-addrs, a2-addrs) & subset?(a2-addrs, a1-addrs)
       end
 end method;
 
@@ -293,5 +295,6 @@ define method wildcard-address? (addr :: <socket-address>) => (wild? == #f)
 end method;
 
 define method wildcard-address? (addr :: <ip-address>) => (wild? :: <boolean>)
-  member?(addr.address-string, #["::", "0.0.0.0"], test: \=)
+  let bytes = addr.address-bytes;
+  bytes & every?(zero?, bytes)
 end method;
