@@ -430,6 +430,9 @@ define method initialize
         := socket(sock.socket-address.address-family, $sock-stream, $af-unspec);
     end;
     descriptor-nonblocking?(sock.%descriptor) := #t;
+    // This must be set before bind to have any effect. Without it a server can't be
+    // restarted until the OS forgets its old connections, which may take minutes.
+    socket-option(sock.%descriptor, $so-reuseaddr) := 1;
     bind(sock.%descriptor, sock.socket-address, sock.socket-port);
     // Must call next-method after bind so that a port is assigned to the socket descriptor
     // before initialize(<ip-socket-mixin>) tries to read it and store it in socket-port.

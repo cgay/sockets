@@ -115,8 +115,6 @@ define method make
             <ipv6-address>;
           every?(rcurry(member?, "0123456789."), string) =>
             <ipv4-address>;
-          ~member?('/', string) & ~member?('\\', string) =>
-            <host>;
           otherwise =>
             error(make(<invalid-ip-address>,
                        format-string: "%= is not a valid IPv4 or IPv6 address",
@@ -220,7 +218,7 @@ end method;
 define method address-equal?
     (a1 :: <ipv6-address>, a2 :: <ipv6-address>) => (equal? :: <boolean>)
   (a1.address-string = a2.address-string)
-    & (a1.address-zone == a2.address-zone)
+    & (a1.address-zone = a2.address-zone)
 end method;
 
 define method address-equal?

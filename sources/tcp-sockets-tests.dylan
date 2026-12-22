@@ -175,6 +175,21 @@ define test test-address-in-use-error ()
   end;
 end test;
 
+// When the server closes a connection first, the OS remembers the connection for a while. That
+// must not prevent a new server from using the same port.
+define test test-restart-server ()
+  let port = #f;
+  with-socket (server = make(<tcp-server-socket>, address: "127.0.0.1", port: 0),
+               client = make(<tcp-client-socket>,
+                             address: "127.0.0.1", port: server.socket-port),
+               peer = accept(server))
+    port := server.socket-port;
+    close(peer);
+    assert-equal(0, receive-bytes(client, timeout: 10));
+  end;
+  assert-no-errors(close(make(<tcp-server-socket>, address: "127.0.0.1", port: port)));
+end test;
+
 define test test-connection-refused-error ()
   // Get a port that nothing is listening on by binding a server and closing it.
   let server = make(<tcp-server-socket>, address: "127.0.0.1", port: 0);

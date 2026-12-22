@@ -711,6 +711,9 @@ Wherever a socket needs an address a string may be used. It is converted with
 
    :keyword required string: The text of an IPv4 or IPv6 address.
 
+   :conditions: :class:`<invalid-ip-address>` if the text doesn't look like an IP address. For
+     example, it is a host name.
+
 .. class:: <ipv4-address>
 
    An IPv4 address, such as ``"127.0.0.1"``.
@@ -1019,9 +1022,8 @@ Options for all sockets
 .. constant:: $so-reuseaddr
 
    ``SO_REUSEADDR``. Whether a server may use an address and port that a closed connection
-   used recently. TCP sockets turn this on when they are made, but a server socket does so
-   after it is given its address, which is too late to help that socket. To restart a server
-   you may have to wait for the OS to forget its old connections.
+   used recently. TCP sockets turn this on when they are made, so that a
+   server can be restarted without waiting for the OS to forget its old connections.
 
 .. constant:: $so-sndbuf
 

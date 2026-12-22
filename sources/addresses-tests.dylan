@@ -106,6 +106,9 @@ define test test-address-zone ()
   assert-equal("eth0", addr.address-zone);
   assert-equal("fe80::1", addr.address-string);
   assert-equal("[fe80::1%eth0]:80", host-port-string(addr, 80));
+  // Make a new string so that the zones are equal but not identical.
+  assert-true(address-equal?(addr, make(<ipv6-address>, string: "fe80::1",
+                                        zone: concatenate("eth", "0"))));
   assert-false(address-equal?(addr, make(<ipv6-address>, string: "fe80::1")));
   assert-false(address-equal?(addr, make(<ipv6-address>, string: "fe80::1", zone: "lo")));
 end test;
@@ -146,6 +149,7 @@ end test;
 
 define test test-invalid-ip-address ()
   assert-signals(<invalid-ip-address>, make(<ip-address>, string: "/tmp/x"));
+  assert-signals(<invalid-ip-address>, make(<ip-address>, string: "localhost"));
   // These look enough like IP addresses to make one, but the OS rejects them.
   for (string in #["1.2.3.4.5", "256.0.0.1", "1:2"])
     assert-signals(<invalid-ip-address>,
