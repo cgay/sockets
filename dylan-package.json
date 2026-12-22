@@ -7,9 +7,9 @@
     "description": "Sockets library",
     "name": "sockets",
     "version": "0.1.0",
-    "url": "https://codeberg.org/cgay/sockets.git",
+    "url": "https://github.com/cgay/sockets",
     "keywords": [ "network" ],
-    "contact": "https://codeberg.org/cgay/sockets/issues",
+    "contact": "https://github.com/cgay/sockets/issues",
     "license": "MIT",
     "license-url": ""
 }
