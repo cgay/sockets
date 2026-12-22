@@ -963,7 +963,8 @@ Options for all sockets
 
 .. constant:: $so-acceptconn
 
-   ``SO_ACCEPTCONN``. Whether the socket is listening for connections. Read-only.
+   ``SO_ACCEPTCONN``. Whether the socket is listening for connections. Read-only. Linux and
+   FreeBSD only.
 
 .. constant:: $so-broadcast
 

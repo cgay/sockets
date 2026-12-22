@@ -133,8 +133,13 @@ define test test-server-socket-options ()
   with-socket (server = make(<tcp-server-socket>, address: "127.0.0.1", port: 0),
                client = make(<tcp-client-socket>,
                              address: "127.0.0.1", port: server.socket-port))
-    assert-true(socket-option(server, $so-acceptconn) ~= 0, "server is listening");
-    assert-equal(0, socket-option(client, $so-acceptconn), "client is not listening");
+    if ($os-name == #"darwin")
+      // macOS defines SO_ACCEPTCONN but getsockopt doesn't support it.
+      assert-signals(<socket-error>, socket-option(server, $so-acceptconn));
+    else
+      assert-true(socket-option(server, $so-acceptconn) ~= 0, "server is listening");
+      assert-equal(0, socket-option(client, $so-acceptconn), "client is not listening");
+    end;
     assert-signals(<socket-error>, socket-option(server, $so-acceptconn) := 0, "read-only");
     assert-true(socket-option(server, $so-reuseaddr) ~= 0, "on by default");
     // macOS only allows this option on a socket that is listening.
