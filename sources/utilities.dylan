@@ -7,7 +7,16 @@ Module: sockets-impl
 define class <socket-error> (<simple-error>)
   constant slot socket-error-errno :: false-or(<integer>) = #f,
     init-keyword: errno:;
+  // If the error was signalled by send-bytes, the number of bytes it had already sent,
+  // otherwise #f.
+  slot %bytes-sent :: false-or(<integer>) = #f,
+    init-keyword: bytes-sent:;
 end class;
+
+define function socket-error-bytes-sent
+    (err :: <socket-error>) => (nbytes :: false-or(<integer>))
+  err.%bytes-sent
+end function;
 
 define function socket-error (format-string :: <string>, #rest format-args)
   error(make(<socket-error>,

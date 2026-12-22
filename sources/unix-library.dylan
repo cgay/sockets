@@ -59,6 +59,7 @@ define module socket-shared
     // Errors
     <socket-error>,
       socket-error-errno,
+      socket-error-bytes-sent,
     <address-in-use-error>,
     <connection-refused-error>,
     <connection-reset-error>,

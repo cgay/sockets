@@ -843,10 +843,16 @@ define method send-bytes
  => ()
   let deadline = timeout-deadline(timeout);
   let flags = 0;                // TODO
-  iterate loop (sent :: <integer> = 0, remaining = epos - start)
+  let sent :: <integer> = 0;
+  // Record how much was sent in any error, so that the caller can send the rest.
+  let handler <socket-error>
+    = method (err :: <socket-error>, next-handler :: <function>)
+        err.%bytes-sent := sent;
+        next-handler()
+      end;
+  iterate loop ()
+    let remaining = epos - start - sent;
     if (remaining > 0)
-      // TODO: if this errs we might want to put the total number of bytes sent into the
-      //       error.
       let n = if (address)
                 with-sockaddr (sockaddr, ptr-type = address, port)
                   let sockaddr-len = socket-address-length(address);
@@ -874,7 +880,8 @@ define method send-bytes
                    end)
               end;
       debug("send-bytes sent %d bytes", n);
-      loop(sent + n, remaining - n);
+      sent := sent + n;
+      loop();
     end;
   end;
 end method;

@@ -496,6 +496,41 @@ define test test-send-timeout ()
   end);
 end test;
 
+define test test-send-timeout-bytes-sent ()
+  call-with-tcp-pair("127.0.0.1", method (client, peer, close-client)
+    socket-option(client, $so-sndbuf) := 4096;
+    socket-option(peer, $so-rcvbuf) := 4096;
+    // More than fits in the socket buffers.
+    let start = 5;
+    let data = make(<byte-string>, size: 10_000_000, fill: 'x');
+    let err = block ()
+                send-bytes(client, data, start: start, timeout: 0.2);
+                #f
+              exception (err :: <socket-timeout-error>)
+                err
+              end;
+    let sent = err & err.socket-error-bytes-sent;
+    assert-instance?(<integer>, sent);
+    assert-true(0 < sent & sent < data.size - start, "%= bytes were sent", sent);
+    // The peer receives exactly the data that the error says was sent.
+    close-client();
+    let buf = peer.socket-input-buffer;
+    let received = 0;
+    iterate loop ()
+      buf.buffer-bpos := 0;
+      buf.buffer-epos := 0;
+      let n = receive-bytes(peer, timeout: 10);
+      if (n > 0)
+        received := received + n;
+        loop();
+      end;
+    end;
+    assert-equal(sent, received);
+  end);
+  assert-false(make(<socket-error>, format-string: "x").socket-error-bytes-sent,
+               "#f if not signalled by send-bytes");
+end test;
+
 define test test-wait-for-socket ()
   call-with-tcp-pair("127.0.0.1", method (client, peer, close-client)
     let (input?, output?) = wait-for-socket(peer, timeout: 0);

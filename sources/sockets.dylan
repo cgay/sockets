@@ -171,7 +171,8 @@ define generic accept
 // are provided (e.g. for UDP) then the `sendto` system call is used instead of `send`.
 // Signals an instance of `<socket-error>` if a system call fails, or
 // `<socket-timeout-error>` if all the data can't be sent within `timeout` seconds, which
-// defaults to the socket's timeout. (Some of the data may have been sent.)
+// defaults to the socket's timeout. Some of the data may have been sent by then;
+// `socket-error-bytes-sent` returns how much.
 define open generic send-bytes
     (sock :: <socket-designator>, bytes :: <bytes>,
      #key start, end: epos, address, port, timeout)

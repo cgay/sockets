@@ -351,7 +351,8 @@ buffer. It's up to the caller to consume the data, as described under
      :func:`socket-timeout`, or ``#f`` for a descriptor.
    :conditions: :class:`<socket-timeout-error>` if the bytes can't all be sent in time, in
      which case some of them may have been sent. :class:`<connection-reset-error>` if the peer
-     has closed the connection.
+     has closed the connection. :func:`socket-error-bytes-sent` returns how many bytes were
+     sent before the error.
 
    Returning means that the OS has accepted the data, not that the peer has received it.
 
@@ -871,6 +872,8 @@ Errors
    :superclasses: ``<simple-error>``
 
    :keyword errno: The value for :gf:`socket-error-errno`. The default is ``#f``.
+   :keyword bytes-sent: The value for :func:`socket-error-bytes-sent`. The default is ``#f``.
+     This is for :gf:`send-bytes` methods for your own subclasses of :class:`<socket>`.
 
 .. generic-function:: socket-error-errno
 
@@ -880,6 +883,19 @@ Errors
    :parameter error: An instance of :class:`<socket-error>`.
    :value errno: An integer, or ``#f`` if the error didn't come from a system call. The values
      differ between operating systems.
+
+.. function:: socket-error-bytes-sent
+
+   Returns the number of bytes that :gf:`send-bytes` had sent before it signalled an error.
+
+   :signature: socket-error-bytes-sent *error* => *nbytes*
+   :parameter error: An instance of :class:`<socket-error>`.
+   :value nbytes: An integer, or ``#f`` if the error wasn't signalled by :gf:`send-bytes`.
+
+   After a :class:`<socket-timeout-error>` this makes it possible to send the rest of the data
+   later, by adding the value to the ``start:`` argument. "Sent" means that the OS accepted the
+   data, not that the peer received it. For a :class:`<socket-stream>` the value only counts
+   data from the stream's last buffer.
 
 .. class:: <address-in-use-error>
 
