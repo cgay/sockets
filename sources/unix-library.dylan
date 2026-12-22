@@ -90,17 +90,26 @@ define module posix-sockets
     c-htons,                    // host to network short
     c-ntohs,                    // network to host short
     c-getaddrinfo, get-address-info,
+    <addrinfo>, <addrinfo*>, <addrinfo**>,
+      ai-flags, ai-flags-setter,
+      ai-family, ai-family-setter,
+      ai-socktype, ai-socktype-setter,
+      ai-protocol, ai-protocol-setter,
+      ai-addrlen, ai-addr, ai-canonname, ai-next,
     address-info-socket-address,
     c-gai-strerror,
     c-freeaddrinfo,
-    c-accept, posix-accept,     // conflicts with accept:sockets. FIXME
+    // posix-accept isn't named "accept" so that a module can use both this module and the
+    // sockets module, which exports accept.
+    c-accept, posix-accept,
     c-bind, bind,
     c-close,
     c-connect, connect,
     c-listen, listen,
     c-socket, socket,
-    c-recv,
-    c-send,
+    c-recv, c-recvfrom,
+    c-send, c-sendto,
+    c-getsockname,
     c-getsockopt, c-setsockopt,
     c-shutdown, $shut-rd, $shut-wr, $shut-rdwr,
     c-poll, <pollfd>, <pollfd*>, pollfd-fd, pollfd-events, pollfd-revents,
@@ -111,15 +120,15 @@ define module posix-sockets
     c-clear-errno,
     c-strerror-r,
 
+    // Socket addresses in C
+    <sockaddr*>, <sockaddr-storage>, <sockaddr-storage*>,
+    sockaddr-address-and-port,
     with-sockaddr;
 
-/* Unimplemented POSIX calls:
+/* POSIX calls that have no binding here:
     accept4()
-    freeaddrinfo()
-    getaddrinfo()
     getnameinfo()
     getpeername()
-    getsockname()
     ppoll()
     pselect()
     read()
@@ -218,8 +227,7 @@ end module sockets;
 
 define module sockets-impl
   use socket-shared;
-  use posix-sockets,
-    rename: { accept => %accept };
+  use posix-sockets;
   use sockets;
 
   use byte-storage;

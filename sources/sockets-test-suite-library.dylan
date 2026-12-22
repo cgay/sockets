@@ -15,6 +15,7 @@ define library sockets-test-suite
 end library;
 
 define module sockets-test-suite
+  use byte-storage;
   use byte-vector;
   use c-ffi;
   use common-dylan;

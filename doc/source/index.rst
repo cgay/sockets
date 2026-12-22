@@ -7,6 +7,8 @@ A sockets library for Dylan.
    :maxdepth: 2
    :caption: Contents:
 
+   posix-sockets
+
 .. current-library:: sockets
 .. current-module:: sockets
 
@@ -42,8 +44,8 @@ A server that sends each line back to the client:
 To use the functions that work on Dylan streams, such as ``read-line`` and ``format``, see
 `Streams`_.
 
-The library also has a ``posix-sockets`` module, a thin layer over the C functions, which is
-not documented here. Several functions in the ``sockets`` module accept a socket descriptor,
+The library also has a ``posix-sockets`` module, a thin layer over the C functions. See
+:doc:`posix-sockets`. Several functions in the ``sockets`` module accept a socket descriptor,
 an integer, in place of a :class:`<socket>` so that they can be used with that module.
 
 Sockets

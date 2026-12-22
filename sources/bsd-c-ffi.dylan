@@ -16,8 +16,6 @@ define c-struct <addrinfo>
   pointer-type-name: <addrinfo*>;
 end c-struct;
 
-ignore(ai-flags, ai-socktype, ai-protocol, ai-addrlen, ai-canonname);
-
 define c-pointer-type <addrinfo**> => <addrinfo*>;
 
 define c-struct <sockaddr>

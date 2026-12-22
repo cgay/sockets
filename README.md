@@ -12,10 +12,11 @@ end
 
 The library exports two modules:
 
-* `sockets` is the high-level API.
-* `posix-sockets` is a thin layer over the C functions.
+* `sockets` is the high-level API. See [doc/source/index.rst](doc/source/index.rst).
+* `posix-sockets` is a thin layer over the C functions. See
+  [doc/source/posix-sockets.rst](doc/source/posix-sockets.rst).
 
-Both are documented in [doc/source/index.rst](doc/source/index.rst). There are example
+There are example
 clients and servers in [examples/echo](examples/echo).
 
 ## Platforms
