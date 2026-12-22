@@ -186,13 +186,17 @@ end function;
 // `syscall` must return a negative value and set errno when it fails. Any other failure
 // is signalled as a <socket-error>. EINTR is handled by retrying.
 //
+// Use `poll?: #f` if poll may report that the descriptor is ready when the call would
+// still block. Then the call is simply retried at short intervals.
+//
 // When there is a deadline, poll is called before the system call, as well as when it
 // would block, so that the deadline is honored even if the descriptor is in blocking
 // mode. (Descriptors of <socket> objects never are, but a descriptor passed to the
 // low-level functions might be.)
 define function call-when-ready
     (syscall-name :: <string>, fd :: <integer>, events :: <integer>,
-     deadline :: false-or(<integer>), timeout :: <timeout>, syscall :: <function>)
+     deadline :: false-or(<integer>), timeout :: <timeout>, syscall :: <function>,
+     #key poll? :: <boolean> = #t)
  => (result :: <integer>)
   local method wait ()
           if (poll-descriptor(fd, events, deadline) == 0)
@@ -214,7 +218,11 @@ define function call-when-ready
           loop();
         // EWOULDBLOCK is the same as EAGAIN on all supported platforms.
         errno == $eagain & (deadline | descriptor-nonblocking?(fd)) =>
-          wait();
+          if (poll?)
+            wait();
+          else
+            pause-before-retry(syscall-name, deadline, timeout);
+          end;
           loop();
         otherwise =>
           // Note that a blocking descriptor fails with EAGAIN when a timeout set with
@@ -225,6 +233,21 @@ define function call-when-ready
     end if
   end iterate
 end function;
+
+// Wait a short time before retrying a system call that failed with EAGAIN, for the cases
+// in which poll can't tell when it would succeed. Signals <socket-timeout-error> if
+// `deadline` has passed.
+define function pause-before-retry
+    (operation :: <string>, deadline :: false-or(<integer>), timeout :: <timeout>) => ()
+  if (deadline & deadline-milliseconds(deadline) == 0)
+    socket-timeout-error(operation, timeout);
+  end;
+  let resume = c-monotonic-milliseconds() + $retry-milliseconds;
+  // poll ignores a descriptor of -1, so this just waits.
+  poll-descriptor(-1, 0, iff(deadline, min(deadline, resume), resume));
+end function;
+
+define constant $retry-milliseconds = 10;
 
 // Return true if `fd` is in non-blocking mode.
 define function descriptor-nonblocking?
@@ -346,6 +369,17 @@ end method;
 define method socket-address-info (addr :: <unix-address>)
   values(<sockaddr-un*>, $af-unix, #f, #f, #f)
 end method;
+
+// Return the length of the C sockaddr struct for `addr`, for passing to a system call.
+define function socket-address-length (addr :: <socket-address>) => (length :: <integer>)
+  let addr = concrete-address(addr);
+  if (instance?(addr, <unix-address>) & addr.abstract-address?)
+    // The length says where an abstract address ends, since it may contain NULs.
+    $sun-path-offset + addr.address-string.size
+  else
+    size-of(referenced-type(socket-address-info(addr)))
+  end
+end function;
 
 define function address-family (addr :: <socket-address>) => (family :: <uint>)
   let (_, family) = socket-address-info(addr);
@@ -501,7 +535,7 @@ define function bind
     (sock-fd :: <integer>, addr :: <socket-address>, port :: <port?>) => ()
   with-sockaddr (sockaddr, ptr-type = addr, port)
     with-unix-socket-error ("bind")
-      c-bind(sock-fd, sockaddr, size-of(referenced-type(ptr-type)))
+      c-bind(sock-fd, sockaddr, socket-address-length(addr))
     end
   end;
 end function;
@@ -523,30 +557,35 @@ define function posix-accept
                             pointer-value(storage-size) := size-of(<sockaddr-storage>);
                             c-accept(sock-fd, storage, storage-size)
                           end);
-      select (storage.ss-family)
-        $af-unix =>
-          // For UNIX sockets there is no peer info so we make a fake address, which
-          // should never be used other than for display (e.g. logging).
-          values(peer-fd,
-                 make(<unix-address>, string: "unix"),
-                 0);
-        $af-inet =>
-          let sin = pointer-cast(<sockaddr-in*>, storage);
-          values(peer-fd,
-                 make(<ipv4-address>,
-                      string: inet-ntop($af-inet, pointer-cast(<c-char*>, sin.sin-addr*))),
-                 c-ntohs(sin.sin-port));
-        $af-inet6 =>
-          let sin6 = pointer-cast(<sockaddr-in6*>, storage);
-          values(peer-fd,
-                 make(<ipv6-address>,
-                      string: inet-ntop($af-inet6, sin6.sin6-addr*)),
-                 c-ntohs(sin6.sin6-port));
-        otherwise =>
-          socket-error("unexpected address family (%d) in peer address returned"
-                         " by accept", storage.ss-family);
-      end
+      let (peer-addr, peer-port)
+        = sockaddr-address-and-port(storage, pointer-value(storage-size));
+      values(peer-fd, peer-addr, peer-port)
     end
+  end
+end function;
+
+// Return the address and port in a sockaddr that was filled in by the OS, which said that
+// it is `length` bytes long. The port is 0 for unix domain sockets.
+define function sockaddr-address-and-port
+    (storage :: <sockaddr-storage*>, length :: <integer>)
+ => (addr :: <socket-address>, port :: <port>)
+  select (storage.ss-family)
+    $af-inet =>
+      let sin = pointer-cast(<sockaddr-in*>, storage);
+      values(make(<ipv4-address>,
+                  string: inet-ntop($af-inet, pointer-cast(<c-char*>, sin.sin-addr*))),
+             c-ntohs(sin.sin-port));
+    $af-inet6 =>
+      let sin6 = pointer-cast(<sockaddr-in6*>, storage);
+      values(make(<ipv6-address>,
+                  string: inet-ntop($af-inet6, pointer-cast(<c-char*>, sin6.sin6-addr*))),
+             c-ntohs(sin6.sin6-port));
+    $af-unix =>
+      values(make(<unix-address>,
+                  string: sun-path(pointer-cast(<sockaddr-un*>, storage), length)),
+             0);
+    otherwise =>
+      socket-error("unexpected address family (%d) in socket address", storage.ss-family);
   end
 end function;
 
@@ -564,28 +603,13 @@ define method host-and-port
       with-unix-socket-error ("getsockname")
         c-getsockname(sock-fd, storage, address-len);
       end;
-    end;
-    select (storage.ss-family)
-      $af-inet =>
-        let sin = pointer-cast(<sockaddr-in*>, storage);
-        let char* = pointer-cast(<c-char*>, sin.sin-addr*);
-        values(make(<socket-address>, string: inet-ntop($af-inet, char*)),
-               c-ntohs(sin-port(pointer-cast(<sockaddr-in*>, storage))));
-      $af-inet6 =>
-        let sin6 = pointer-cast(<sockaddr-in6*>, storage);
-        let char* = sin6.sin6-addr*;
-        values(make(<socket-address>, string: inet-ntop($af-inet6, char*)),
-               c-ntohs(sin6-port(pointer-cast(<sockaddr-in6*>, storage))));
-      $af-unix =>
-        values(make(<socket-address>,
-                    string: sun-path(pointer-cast(<sockaddr-un*>, storage))),
-               0); // You probably shouldn't be asking for the port for unix domain socket.
+      sockaddr-address-and-port(storage, pointer-value(address-len))
     end
   end
 end method;
 
-// This method applies for TCP and UNIX sockets but has an override for UDP sockets to
-// handle `peer-address` and `peer-port`.
+// This method has overrides for the datagram server sockets, which return the peer's
+// address and port.
 define method receive-bytes
     (sock :: <socket>,
      #key count :: <uint?>, buffer, timeout :: <timeout> = sock.socket-timeout)
@@ -657,6 +681,12 @@ define method receive-bytes
     (sock :: <udp-server-socket>,
      #key count :: <uint?>, buffer, timeout :: <timeout> = sock.socket-timeout)
  => (nbytes :: <uint>, peer-addr :: <socket-address>, peer-port :: <port>)
+  receive-datagram(sock, count, buffer, timeout)
+end method;
+
+define function receive-datagram
+    (sock :: <server-socket>, count :: <uint?>, buffer, timeout :: <timeout>)
+ => (nbytes :: <uint>, peer-addr :: <socket-address>, peer-port :: <port>)
   if (buffer)
     socket-error("the buffer: argument to receive-bytes may only be used with a socket"
                    " descriptor; a <socket> always uses its own input buffer");
@@ -668,9 +698,6 @@ define method receive-bytes
   let flags = 0;                // TODO
   with-stack-structure (storage :: <sockaddr-storage*>)
     clear-memory!(storage, size-of(<sockaddr-storage>));
-    let (pointer-type, family, addr-getter, port-getter, _)
-      = socket-address-info(sock);
-    let sockaddr = pointer-cast(pointer-type, storage);
     with-stack-structure (sockaddr-len :: <socklen-t*>)
       pointer-value(sockaddr-len) := size-of(<sockaddr-storage>);
       let nbytes :: <integer>
@@ -687,14 +714,18 @@ define method receive-bytes
                end
              end);
       buf.buffer-epos := buf.buffer-epos + nbytes;
-      let address
-        = inet-ntop(family, pointer-cast(<c-char*>, addr-getter(sockaddr)));
-      values(nbytes,
-             make(<socket-address>, string: address),
-             c-ntohs(port-getter(sockaddr)))
+      let length = pointer-value(sockaddr-len);
+      if (length == 0)
+        // This is how recvfrom says that the sender, a unix domain socket, isn't bound to
+        // an address.
+        values(nbytes, make(<unix-address>, string: ""), 0)
+      else
+        let (peer-addr, peer-port) = sockaddr-address-and-port(storage, length);
+        values(nbytes, peer-addr, peer-port)
+      end
     end
   end
-end method;
+end function;
 
 define method send-bytes
     (sock-fd :: <uint>, bytes :: <bytes>,
@@ -709,7 +740,7 @@ define method send-bytes
       //       error.
       let n = if (address)
                 with-sockaddr (sockaddr, ptr-type = address, port)
-                  let sockaddr-len = size-of(referenced-type(ptr-type));
+                  let sockaddr-len = socket-address-length(address);
                   call-when-ready
                     ("sendto", sock-fd, $pollout, deadline, timeout,
                      method ()
@@ -718,7 +749,10 @@ define method send-bytes
                          c-sendto(sock-fd, offset-address, remaining, flags,
                                   sockaddr, sockaddr-len)
                        end
-                     end)
+                     end,
+                     // For a unix domain socket poll doesn't take into account whether
+                     // the receiver's queue is full.
+                     poll?: address.address-family ~== $af-unix)
                 end
               else
                 call-when-ready
@@ -767,27 +801,37 @@ define function connect
   end;
   block ()
     with-sockaddr (sockaddr, ptr-type = addr, port)
-      c-clear-errno();
-      let status = c-connect(sock-fd, sockaddr, size-of(referenced-type(ptr-type)));
-      let errno = c-errno();
-      // EINPROGRESS means a non-blocking connect has started. EINTR means a blocking
-      // connect was interrupted but continues in the background; calling connect again
-      // would fail with EALREADY. Either way, wait for it to finish.
-      if (status < 0)
-        if (errno == $einprogress | errno == $eintr)
-          if (poll-descriptor(sock-fd, $pollout, deadline) == 0)
-            socket-timeout-error("connect", timeout);
-          end;
-          // The descriptor is writable when the connection succeeds or fails. SO_ERROR
-          // says which.
-          let connect-errno = socket-option(sock-fd, $so-error);
-          if (connect-errno ~= 0)
-            unix-socket-error("connect", errno: connect-errno);
-          end;
-        else
-          unix-socket-error("connect", errno: errno);
-        end;
-      end;
+      iterate loop ()
+        c-clear-errno();
+        let status = c-connect(sock-fd, sockaddr, socket-address-length(addr));
+        let errno = c-errno();
+        case
+          status >= 0 =>
+            #f;                 // connected
+          // EINPROGRESS means a non-blocking connect has started. EINTR means a blocking
+          // connect was interrupted but continues in the background; calling connect
+          // again would fail with EALREADY. Either way, wait for it to finish.
+          errno == $einprogress | errno == $eintr =>
+            if (poll-descriptor(sock-fd, $pollout, deadline) == 0)
+              socket-timeout-error("connect", timeout);
+            end;
+            // The descriptor is writable when the connection succeeds or fails. SO_ERROR
+            // says which.
+            let connect-errno = socket-option(sock-fd, $so-error);
+            if (connect-errno ~= 0)
+              unix-socket-error("connect", errno: connect-errno);
+            end;
+          // On Linux this means that a unix domain server's listen queue is full, and the
+          // connection has not been started.
+          errno == $eagain
+            & addr.address-family == $af-unix
+            & (deadline | descriptor-nonblocking?(sock-fd)) =>
+            pause-before-retry("connect", deadline, timeout);
+            loop();
+          otherwise =>
+            unix-socket-error("connect", errno: errno);
+        end case;
+      end iterate;
     end;
   cleanup
     if (restore-blocking?)

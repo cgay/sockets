@@ -13,7 +13,7 @@ Synopsis: Dylan streams (io:streams) on top of client sockets
 //   end
 //
 // Init keywords:
-//   socket: - The <client-socket> to use. Required. UDP sockets aren't allowed, since a
+//   socket: - The <client-socket> to use. Required. Datagram sockets aren't allowed, since a
 //       stream has no way to represent datagram boundaries.
 //   element-type: - <byte-character>, the default, or <byte>.
 //   direction: - #"input-output", the default, #"input", or #"output".
@@ -56,8 +56,9 @@ define method initialize
     (stream :: <socket-stream>, #key buffer-size: bufsiz :: <uint> = *buffer-default-bytes*)
  => ()
   next-method();
-  if (instance?(stream.stream-socket, <udp-client-socket>))
-    socket-error("can't make a <socket-stream> for %=; UDP is not a stream protocol",
+  if (instance?(stream.stream-socket,
+                type-union(<udp-client-socket>, <unix-datagram-client-socket>)))
+    socket-error("can't make a <socket-stream> for %=; it is a datagram socket",
                  stream.stream-socket);
   end;
   if (bufsiz == 0)
@@ -66,10 +67,9 @@ define method initialize
   // Turn off Nagle's algorithm. The stream does its own buffering, so there's little
   // benefit in the OS also delaying small sends. And when output is larger than the
   // buffer, so that it's sent in pieces, the last piece would wait for the peer's delayed
-  // ACK of the one before, about 40ms. TCP options don't apply to unix domain sockets.
+  // ACK of the one before, about 40ms.
   let sock = stream.stream-socket;
-  if (instance?(sock, <tcp-client-socket>)
-        & sock.socket-address.address-family ~== $af-unix)
+  if (instance?(sock, <tcp-client-socket>))
     socket-option(sock, $tcp-nodelay) := 1;
   end;
   // A missing buffer makes the superclass signal <stream-not-readable> or

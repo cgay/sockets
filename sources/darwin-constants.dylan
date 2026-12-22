@@ -27,6 +27,10 @@ define constant $econnrefused = 61;
 
 define constant $sun-path-size = 104;
 
+// Whether a unix domain socket address may be "abstract": a name that starts with a NUL
+// byte and doesn't refer to a file. Only Linux has these.
+define constant $abstract-unix-addresses? :: <boolean> = #f;
+
 define constant $c-sol-socket = #xffff;
 
 // Socket option values ("option_name" in POSIX terms). #f means the option is not

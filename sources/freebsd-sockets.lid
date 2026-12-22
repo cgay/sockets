@@ -9,6 +9,7 @@ Files: unix-library
        sockets
        tcp-sockets
        udp-sockets
+       unix-domain-sockets
        socket-streams
 C-source-files: unix-helpers.c
 Target-type: dll

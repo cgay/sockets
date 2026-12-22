@@ -63,10 +63,33 @@ end function;
 
 define method make
     (class :: subclass(<socket>), #rest initargs, #key address) => (sock :: <socket>)
-  apply(next-method, class,
-        address: as(<socket-address>, address), // convert strings
-        initargs)
+  let address = as(<socket-address>, address); // convert strings
+  check-address-type(class, address);
+  apply(next-method, class, address: address, initargs)
 end method;
+
+// Signal <socket-error> if a socket of the given class can't have the given address. This
+// is called before the socket is made so that, for example, no file is created.
+define function check-address-type
+    (class :: subclass(<socket>), address :: <socket-address>) => ()
+  if (subtype?(class, <ip-socket-mixin>) & instance?(address, <unix-address>))
+    let (kind, alternative)
+      = case
+          subtype?(class, <tcp-server-socket>) =>
+            values("TCP", "<unix-server-socket>");
+          subtype?(class, <tcp-client-socket>) =>
+            values("TCP", "<unix-client-socket>");
+          subtype?(class, <udp-server-socket>) =>
+            values("UDP", "<unix-datagram-server-socket>");
+          subtype?(class, <udp-client-socket>) =>
+            values("UDP", "<unix-datagram-client-socket>");
+          otherwise =>
+            values("IP", "a unix domain socket class");
+        end;
+    socket-error("a %s socket can't have the unix domain address %=; use %s instead",
+                 kind, address.address-string, alternative);
+  end;
+end function;
 
 // Return sock's descriptor. If sock has been closed (or is not yet initialized), signal
 // <socket-error>, or return #f if `error?` is false.

@@ -22,13 +22,14 @@ define function main ()
   let port = iff(args.size > 1,
                  string-to-integer(args[1]),
                  0);
-  let addr = args[0];
+  let addr = make(<socket-address>, string: args[0]);
   let sock = #f;
   block()
-    // TODO: client-socket-class-for(addr, $tcp)
-    sock := make(<tcp-client-socket>,
-                 address: addr,
-                 port: port);   // ignored for unix sockets
+    sock := if (instance?(addr, <unix-address>))
+              make(<unix-client-socket>, address: addr)
+            else
+              make(<tcp-client-socket>, address: addr, port: port)
+            end;
     format-out("Connected to %s\n", host-port-string(sock, port));
     format-out("""Enter "." to quit.\n""");
     force-out();

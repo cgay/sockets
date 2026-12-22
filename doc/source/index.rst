@@ -10,6 +10,82 @@ A sockets library for Dylan.
 .. current-library:: sockets
 .. current-module:: sockets
 
+Unix domain sockets
+-------------------
+
+Unix domain sockets connect processes on the same machine. The address is the pathname of
+a file rather than a host and port. ``address:`` may be a string, a ``<file-locator>``, or
+a :class:`<unix-address>`. A string is always taken to be a pathname, even if it has no
+slash in it. The TCP and UDP classes signal :class:`<socket-error>` if given a
+:class:`<unix-address>` or a string that contains a slash.
+
+.. code-block:: dylan
+
+   with-socket (server = make(<unix-server-socket>, address: "/tmp/my.sock"),
+                client = make(<unix-client-socket>, address: "/tmp/my.sock"),
+                peer = accept(server))
+     send-bytes(client, "hello\n");
+     receive-line(peer)
+   end
+
+``accept``, ``send-bytes``, ``receive-bytes``, timeouts, and :class:`<socket-stream>` work
+as they do for TCP sockets. Where a function returns a port, it is 0. The address of a
+socket that isn't bound to a pathname, which includes most clients, has an
+``address-string`` of ``""``.
+
+Closing a socket deletes the file it created. If a server is killed its file is left
+behind, and the next attempt to use the same address signals
+:class:`<address-in-use-error>`. To have such a file deleted, use ``remove-stale-file?:``.
+
+.. class:: <unix-server-socket>
+
+   Listens for connections on a pathname.
+
+   :superclasses: :class:`<server-socket>`
+
+   :keyword required address: The pathname to create.
+   :keyword backlog: The maximum number of connections waiting to be accepted.
+   :keyword remove-stale-file?: If true, and the pathname is a socket file that refuses
+     connections, delete it and try again. A file that isn't a socket, or that belongs to a
+     running server, is never deleted. The default is ``#f``, because a server that is just
+     starting up may also refuse connections for a moment.
+   :keyword timeout: The default timeout in seconds, or ``#f`` to wait forever.
+
+.. class:: <unix-client-socket>
+
+   A connection to a :class:`<unix-server-socket>`. Also returned by ``accept``.
+
+   :superclasses: :class:`<client-socket>`
+
+   :keyword required address: The pathname of the server.
+   :keyword timeout: The default timeout in seconds, or ``#f`` to wait forever. This
+     includes the time to connect.
+
+.. class:: <unix-datagram-server-socket>
+
+   Receives datagrams sent to a pathname. ``receive-bytes`` receives one datagram and also
+   returns the sender's address. Pass that address to ``send-bytes`` to reply.
+
+   :superclasses: :class:`<server-socket>`
+
+   :keyword required address: The pathname to create.
+   :keyword remove-stale-file?: As for :class:`<unix-server-socket>`.
+   :keyword timeout: The default timeout in seconds, or ``#f`` to wait forever.
+
+.. class:: <unix-datagram-client-socket>
+
+   Sends datagrams to a :class:`<unix-datagram-server-socket>`. Unlike UDP datagrams they
+   are not lost or reordered. If the server doesn't keep up, sending waits.
+
+   :superclasses: :class:`<client-socket>`
+
+   :keyword required address: The pathname of the server.
+   :keyword local-address: A pathname to create for this socket. It is needed to receive
+     replies, and must be different for each client.
+   :keyword remove-stale-file?: As for :class:`<unix-server-socket>`, but applies to
+     ``local-address:``.
+   :keyword timeout: The default timeout in seconds, or ``#f`` to wait forever.
+
 Streams
 -------
 
@@ -33,7 +109,8 @@ modules of the ``io`` library.
 
    :superclasses: :class:`<double-buffered-stream>`
 
-   :keyword required socket: The :class:`<client-socket>` to use. UDP sockets are not allowed.
+   :keyword required socket: The :class:`<client-socket>` to use. Datagram sockets are not
+     allowed.
    :keyword element-type: :class:`<byte-character>` (the default) or :class:`<byte>`.
    :keyword direction: ``#"input-output"`` (the default), ``#"input"``, or
      ``#"output"``.

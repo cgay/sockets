@@ -117,34 +117,52 @@ end c-function;
 // byte at the start of each struct and an 8-bit sa_family_t, while Linux has no length
 // byte and a 16-bit sa_family_t.
 
-// TODO: use copy-bytes!, which I noticed after writing this.
-define function sun-path (sun :: <sockaddr-un*>) => (path :: <string>)
-  let path = make(<byte-string>, size: $sun-path-size, fill: '\0');
-  iterate loop (i = 0)
-    if (i == $sun-path-size)
-      socket-error("UNIX socket path not zero terminated");
-    else
-      let ch = %sun-path(sun, i);
-      if (ch == 0)
-        copy-sequence(path, end: i)
-      else
-        path[i] := as(<character>, ch);
-        loop(i + 1)
-      end
-    end
-  end iterate
+// The offset of sun_path in struct sockaddr_un: a 16-bit family on Linux, or an 8-bit
+// length and an 8-bit family on BSD-derived systems.
+define constant $sun-path-offset = 2;
+
+// Return the path in a sockaddr_un that was filled in by the OS, which said that the whole
+// struct is `length` bytes long. The result is "" if the socket isn't bound to an address.
+// If the path is an abstract address the result starts with a NUL character.
+define function sun-path
+    (sun :: <sockaddr-un*>, length :: <integer>) => (path :: <string>)
+  // The path is not necessarily NUL-terminated.
+  let limit = max(0, min(length - $sun-path-offset, $sun-path-size));
+  let path = make(<byte-string>, size: limit, fill: '\0');
+  // Mask because C chars may be signed.
+  local method byte-at (i) logand(%sun-path(sun, i), #xff) end;
+  let epos = if ($abstract-unix-addresses? & limit > 0 & byte-at(0) == 0)
+               limit            // may contain more NULs
+             else
+               iterate loop (i = 0)
+                 iff(i == limit | byte-at(i) == 0, i, loop(i + 1))
+               end
+             end;
+  for (i from 0 below epos)
+    path[i] := as(<character>, byte-at(i));
+  end;
+  copy-sequence(path, end: epos)
 end function;
 
 define function sun-path-setter
     (path :: <string>, sun :: <sockaddr-un*>) => (path :: <string>)
-  if (path.size + 1 > $sun-path-size)
-    socket-error("UNIX socket path too long (max %d bytes)", $sun-path-size);
+  let abstract? = $abstract-unix-addresses? & abstract-path?(path);
+  if (path.empty?)
+    socket-error("an unnamed UNIX socket address can't be used to bind, connect, or send");
   end;
-  for (ch in path,
-       i from 0 below $sun-path-size)
-    %sun-path(sun, i) := as(<integer>, path[i]);
-  finally
-    %sun-path(sun, i) := 0;
+  if (~abstract? & member?('\0', path))
+    socket-error("UNIX socket path %= contains a NUL character", path);
+  end;
+  // An abstract address isn't NUL-terminated.
+  let max-size = iff(abstract?, $sun-path-size, $sun-path-size - 1);
+  if (path.size > max-size)
+    socket-error("UNIX socket path %= too long (max %d bytes)", path, max-size);
+  end;
+  for (ch in path, i from 0)
+    %sun-path(sun, i) := as(<integer>, ch);
+  end;
+  if (~abstract?)
+    %sun-path(sun, path.size) := 0;
   end;
   path
 end function;
@@ -329,6 +347,22 @@ define c-function c-set-timeval-option
   parameter option-name  :: <c-int>;
   parameter microseconds :: <c-signed-long>;
   result status :: <c-int>;
+end c-function;
+
+// Returns a non-negative number that identifies the socket file `path`, or -1 if it
+// doesn't exist or isn't a socket.
+define c-function c-socket-file-id
+  c-name: "sockets_socket_file_id";
+  parameter path :: <c-char*>;
+  result id :: <c-signed-long>;
+end c-function;
+
+// Deletes the socket file `path` if its id is still `id`.
+define c-function c-remove-socket-file
+  c-name: "sockets_remove_socket_file";
+  parameter path :: <c-char*>;
+  parameter id   :: <c-signed-long>;
+  result status :: <c-int>;     // 0 = deleted, -1 = not deleted
 end c-function;
 
 // --------------------------------------------------------------------------------

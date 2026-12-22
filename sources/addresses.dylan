@@ -71,8 +71,19 @@ define method concrete-address (host :: <host>) => (addr :: <socket-address>)
 end method;
 
 // The Windows implementation will support this too, so it is oddly not UNIX specific.
-// The socket pathname is stored in the inherited address-string slot.
+// The socket pathname is stored in the inherited address-string slot. It is "" for the
+// address of a socket that isn't bound to a pathname, which is normal for the client end of
+// a connection. On Linux it may also be an "abstract" address, which starts with a NUL
+// character and doesn't refer to a file.
 define class <unix-address> (<socket-address>) end;
+
+define function abstract-path? (path :: <string>) => (abstract? :: <boolean>)
+  ~path.empty? & path[0] == '\0'
+end function;
+
+define function abstract-address? (addr :: <unix-address>) => (abstract? :: <boolean>)
+  abstract-path?(addr.address-string)
+end function;
 
 // --------------------------------------------------------------------------------
 // Address instantiation
@@ -176,7 +187,14 @@ end method;
 
 define method host-port-string
     (addr :: <unix-address>, port :: <port>) => (string :: <string>)
-  concatenate("[", addr.address-string, "]") // there is no port
+  // There is no port.
+  let path = addr.address-string;
+  case
+    path.empty?         => "[unnamed]";
+    // This is how Linux tools such as ss display abstract addresses.
+    abstract-path?(path) => concatenate("[@", copy-sequence(path, start: 1), "]");
+    otherwise           => concatenate("[", path, "]");
+  end
 end method;
 
 // --------------------------------------------------------------------------------

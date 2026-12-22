@@ -158,6 +158,10 @@ define module sockets
     <tcp-server-socket>,
     <udp-client-socket>,
     <udp-server-socket>,
+    <unix-client-socket>,
+    <unix-server-socket>,
+    <unix-datagram-client-socket>,
+    <unix-datagram-server-socket>,
 
     socket-address,
     socket-port,

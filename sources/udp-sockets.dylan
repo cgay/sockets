@@ -10,10 +10,7 @@ Module: sockets-impl
 // * UDP server sockets share the socket descriptor with the peer, so we don't close the
 //   server side.
 
-// TODO: I think one can do SOCK_DGRAM over AF_UNIX sockets so maybe this shouldn't
-// subclass <ip-socket-mixin>.  Maybe it even *makes sense* to do datagrams over unix
-// sockets since presumably there is no need to worry about data loss and they have lower
-// overhead than streams?
+// For datagrams over unix domain sockets see <unix-datagram-server-socket>.
 
 define class <udp-server-socket> (<ip-socket-mixin>, <server-socket>) end;
 
