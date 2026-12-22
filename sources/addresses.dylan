@@ -29,7 +29,6 @@ define class <ipv6-address> (<ip-address>)
   constant slot address-zone :: false-or(<string>) = #f, init-keyword: zone:;
 end class;
 
-// TODO: When establishing connections try all addresses in turn until one works.
 // The host name is stored in the inherited address-string slot.
 define class <host> (<socket-address>)
   constant slot host-addresses :: <sequence>, // of <socket-address>
@@ -56,9 +55,12 @@ define inline method host-name (host :: <host>) => (name :: <string>)
   host.address-string
 end method;
 
-// Return the address to use when binding or connecting to `addr`. For a <host> this is
-// its first address; make(<host>) guarantees there is at least one.
-// TODO: try each address in turn until one works.
+// Return the address to use when only one can be used. For a <host> this is its first
+// address; make(<host>) guarantees there is at least one.
+//
+// Client sockets try all of a host's addresses; see concrete-addresses. Server sockets
+// don't, because if the first address is in use a server should find out, rather than
+// listen where its clients might not look.
 define generic concrete-address
     (addr :: <socket-address>) => (addr :: <socket-address>);
 
@@ -68,6 +70,18 @@ end method;
 
 define method concrete-address (host :: <host>) => (addr :: <socket-address>)
   host.host-addresses[0]
+end method;
+
+// Return all the addresses to try, in order, when connecting to `addr`.
+define generic concrete-addresses
+    (addr :: <socket-address>) => (addrs :: <sequence>);
+
+define method concrete-addresses (addr :: <socket-address>) => (addrs :: <sequence>)
+  list(addr)
+end method;
+
+define method concrete-addresses (host :: <host>) => (addrs :: <sequence>)
+  host.host-addresses
 end method;
 
 // The Windows implementation will support this too, so it is oddly not UNIX specific.

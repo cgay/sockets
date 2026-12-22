@@ -171,12 +171,14 @@ TCP sockets
    :superclasses: :class:`<client-socket>`
 
    :keyword required address: The server's IP address or host name. If a host name has more
-     than one address only the first is tried.
+     than one address they are tried in order until one works.
    :keyword required port: The server's port.
    :keyword timeout: The default timeout in seconds, or ``#f`` to wait forever. This
-     includes the time to connect.
+     includes the time to connect. If there is more than one address to try, each gets an
+     equal share of the time that remains.
 
-   :conditions: :class:`<connection-refused-error>` if there is no server at the address,
+   :conditions: If no address works, the error for the last one:
+     :class:`<connection-refused-error>` if there is no server at the address,
      :class:`<socket-timeout-error>` if connecting takes too long, and
      :class:`<host-not-found-error>` if the host name is unknown.
 
@@ -760,7 +762,8 @@ Wherever a socket needs an address a string may be used. It is converted with
 
    :conditions: :class:`<host-not-found-error>` if the name is unknown.
 
-   When a host is used as the address of a socket, only the first of its addresses is tried.
+   When a host is used as the address of a TCP or UDP client socket, its addresses are tried in
+   order until one works. A server socket uses only the first.
 
 .. generic-function:: host-name
 

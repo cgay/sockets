@@ -50,3 +50,14 @@ define test test-udp-receive-timeout ()
     end;
   end;
 end test;
+
+define test test-udp-host-address ()
+  // Connecting to the first address fails because it isn't valid.
+  let host = make(<host>, name: "test", addresses: #["1:2", "127.0.0.1"]);
+  with-socket (server = make(<udp-server-socket>, address: "127.0.0.1", port: 0),
+               client = make(<udp-client-socket>, address: host, port: server.socket-port))
+    send-bytes(client, "hello");
+    let (n) = receive-bytes(server, timeout: 5);
+    assert-equal(5, n);
+  end;
+end test;

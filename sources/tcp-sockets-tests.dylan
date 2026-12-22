@@ -210,6 +210,77 @@ define test test-connection-refused-error ()
   end;
 end test;
 
+define test test-connect-tries-all-addresses ()
+  let host = make(<host>, name: "test", addresses: #["::1", "127.0.0.1"]);
+  with-socket (server = make(<tcp-server-socket>, address: "127.0.0.1", port: 0))
+    // Nothing is listening at the first address.
+    with-socket (client = make(<tcp-client-socket>,
+                               address: host, port: server.socket-port),
+                 peer = accept(server, timeout: 5))
+      let (local-address) = host-and-port(client);
+      assert-equal("127.0.0.1", local-address.address-string);
+      assert-true(client.socket-address == host);
+      send-bytes(client, "hi\n");
+      assert-equal("hi", receive-line(peer, timeout: 5));
+    end;
+  end;
+end test;
+
+define test test-connect-all-addresses-fail ()
+  let server = make(<tcp-server-socket>, address: "127.0.0.1", port: 0);
+  let port = server.socket-port;
+  close(server);
+  let host = make(<host>, name: "test", addresses: #["::1", "127.0.0.1"]);
+  let fd = socket($af-inet, $sock-stream, $af-unspec);
+  c-close(fd);
+  assert-signals(<connection-refused-error>,
+                 make(<tcp-client-socket>, address: host, port: port));
+  let fd2 = socket($af-inet, $sock-stream, $af-unspec);
+  c-close(fd2);
+  assert-equal(fd, fd2, "the descriptor of each attempt was closed");
+end test;
+
+// Call `fn` when the listen queue of `server` is full, so that connecting to it waits.
+define function call-with-full-listen-queue
+    (server :: <tcp-server-socket>, fn :: <function>) => ()
+  let clients = make(<stretchy-vector>);
+  block ()
+    let full?
+      = block ()
+          for (i from 0 below 100)
+            add!(clients, make(<tcp-client-socket>,
+                               address: server.socket-address, port: server.socket-port,
+                               timeout: 0.2));
+          end;
+          #f
+        exception (<socket-timeout-error>)
+          #t
+        end;
+    assert-true(full?, "listen queue is full");
+    fn();
+  cleanup
+    do(close, clients);
+  end;
+end function;
+
+// The timeout must leave time to try the second address when the first doesn't respond.
+define test test-connect-timeout-is-shared ()
+  with-socket (server1 = make(<tcp-server-socket>, address: "::1", port: 0, backlog: 1),
+               server2 = make(<tcp-server-socket>,
+                              address: "127.0.0.1", port: server1.socket-port))
+    call-with-full-listen-queue(server1, method ()
+      with-socket (client = make(<tcp-client-socket>,
+                                 address: make(<host>, name: "test",
+                                               addresses: #["::1", "127.0.0.1"]),
+                                 port: server2.socket-port,
+                                 timeout: 1))
+        let (local-address) = host-and-port(client);
+        assert-equal("127.0.0.1", local-address.address-string);
+      end;
+    end);
+  end;
+end test;
+
 // --------------------------------------------------------------------------------
 // Closing sockets
 

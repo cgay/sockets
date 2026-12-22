@@ -448,20 +448,54 @@ define method initialize
  => ()
   // Close the descriptor if anything below fails.
   closing-socket-on-failure (sock)
-    // If a descriptor was provided (e.g., by `accept`) the socket is already connected.
-    let connect? = ~descriptor;
-    if (connect?)
-      sock.%descriptor
-        := socket(sock.socket-address.address-family, $sock-stream, $af-unspec);
+    if (descriptor)
+      // A descriptor provided by `accept`, for example, is already connected.
+      descriptor-nonblocking?(descriptor) := #t;
+    else
+      open-and-connect(sock, $sock-stream);
     end;
-    descriptor-nonblocking?(sock.%descriptor) := #t;
     next-method();
-    if (connect?)
-      connect(sock.%descriptor, sock.socket-address, sock.socket-port,
-              timeout: sock.socket-timeout);
-    end;
   end;
 end method;
+
+// Create sock's descriptor and connect it to sock's address. If the address is a <host>
+// try each of its addresses in turn until one works. If none does, the error for the last
+// one is signalled.
+//
+// The socket's timeout applies to the whole operation. So that an address that doesn't
+// respond can't use up all the time, each address gets an equal share of what remains.
+define function open-and-connect
+    (sock :: <ip-socket-mixin>, socket-type :: <integer>) => ()
+  let timeout = sock.socket-timeout;
+  let deadline = timeout-deadline(timeout);
+  local method try (addr :: <socket-address>, timeout :: <timeout>) => ()
+          // Each attempt needs a new descriptor. The addresses may be of different
+          // families, and the state of a socket that failed to connect is unspecified.
+          sock.%descriptor := socket(addr.address-family, socket-type, $af-unspec);
+          descriptor-nonblocking?(sock.%descriptor) := #t;
+          connect(sock.%descriptor, addr, sock.socket-port, timeout: timeout);
+        end method;
+  let addresses = as(<list>, sock.socket-address.concrete-addresses);
+  iterate loop (addrs :: <list> = addresses)
+    let remaining = addrs.size;
+    // If there's only one address use the original timeout, so that it's what the error
+    // message says.
+    let timeout = iff(deadline & addresses.size > 1,
+                      deadline-timeout(deadline, timeout) / remaining,
+                      timeout);
+    let connected?
+      = block ()
+          try(addrs.head, timeout);
+          #t
+        exception (<socket-error>, test: method (err) remaining > 1 end)
+          close-quietly(sock);
+          #f
+        end;
+    if (~connected?)
+      loop(addrs.tail);
+    end;
+  end iterate;
+end function;
 
 define class <unix-udp-server-socket> (<udp-server-socket>) end;
 
@@ -489,13 +523,14 @@ define method initialize
   // Close the descriptor if anything below fails.
   closing-socket-on-failure (sock)
     next-method();
-    unless (sock.%descriptor)
-      sock.%descriptor
-        := socket(sock.socket-address.address-family, $sock-dgram, $af-unspec);
+    // Connecting a UDP socket only records the peer address, so it doesn't wait. It can
+    // still fail, for example if this machine has no route to an IPv6 address.
+    if (descriptor)
+      descriptor-nonblocking?(descriptor) := #t;
+      connect(descriptor, sock.socket-address, sock.socket-port);
+    else
+      open-and-connect(sock, $sock-dgram);
     end;
-    descriptor-nonblocking?(sock.%descriptor) := #t;
-    // Connecting a UDP socket only records the peer address, so it doesn't wait.
-    connect(sock.%descriptor, sock.socket-address, sock.socket-port);
   end;
 end method;
 
@@ -806,7 +841,8 @@ define not-inline function initialize-sockaddr-storage
   end;
 end function;
 
-// Connect `sock-fd` to `addr` and `port`. If `timeout` is not #f and the connection
+// Connect `sock-fd` to `addr` and `port`. If `addr` is a <host> only its first address is
+// tried, since a descriptor can't be used again after a failed attempt. If `timeout` is not #f and the connection
 // isn't established within `timeout` seconds, signal <socket-timeout-error>. A blocking
 // descriptor is temporarily put in non-blocking mode to implement the timeout.
 define function connect
