@@ -9,6 +9,7 @@ Files: unix-library
        sockets
        tcp-sockets
        udp-sockets
+       socket-streams
 C-source-files: unix-helpers.c
 Target-type: dll
 Platforms: x86_64-freebsd

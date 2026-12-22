@@ -6,3 +6,4 @@ Files: sockets-test-suite-library
        sockets-tests
        tcp-sockets-tests
        udp-sockets-tests
+       socket-streams-tests

@@ -169,6 +169,10 @@ define module sockets
     accept,
     with-socket,
 
+    // Streams
+    <socket-stream>,
+      stream-socket,
+
     <invalid-ip-address>,
 
     // Socket options
@@ -225,6 +229,31 @@ define module sockets-impl
   use locators;
   use operating-system;
   use print;
+  use streams,
+    import: { <buffer>,
+              <byte-character>,
+              buffer-dirty?-setter,
+              buffer-end, buffer-end-setter,
+              buffer-next, buffer-next-setter,
+              buffer-size,
+              buffer-start, buffer-start-setter,
+              copy-into-buffer!,
+              do-force-output-buffers,
+              do-next-input-buffer,
+              force-output,
+              force-output-buffers,
+              get-input-buffer,
+              stream-at-end?,
+              stream-input-available?,
+              stream-open?,
+              synchronize-output };
+  use streams-internals,
+    import: { <double-buffered-stream>,
+              <general-typed-stream>,
+              readable?,
+              stream-input-buffer, stream-input-buffer-setter,
+              stream-output-buffer, stream-output-buffer-setter,
+              writable? };
   use strings;
   use uncommon-utils;
 

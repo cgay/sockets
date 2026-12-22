@@ -41,7 +41,8 @@ end class;
 // EAI_NONAME or EAI_NODATA: the host name (or service name) is not known.
 define class <host-not-found-error> (<address-lookup-error>) end;
 
-define constant <bytes> = type-union(<byte-vector>, <byte-string>);
+// <buffer> is the type of buffer used by streams.
+define constant <bytes> = type-union(<byte-vector>, <byte-string>, <buffer>);
 
 // A timeout in seconds, or #f to wait forever.
 define constant <timeout> = false-or(<real>);
