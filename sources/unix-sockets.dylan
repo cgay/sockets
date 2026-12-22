@@ -370,10 +370,6 @@ define macro with-sockaddr
       end }
 end macro;
 
-define method socket-address-info (sock :: <socket>)
-  socket-address-info(sock.socket-address)
-end method;
-
 define method socket-address-info (addr :: <ipv4-address>)
   values(<sockaddr-in*>, $af-inet, sin-addr*, sin-port, sin-port-setter)
 end method;
@@ -530,7 +526,7 @@ define function inet-ntop
   let buffer = make(<byte-vector>, size: length, fill: 0);
   with-c-string (presentation-address = buffer)
     c-inet-ntop(address-family, addr, presentation-address, length);
-    ensure-dylan-string(presentation-address)
+    as(<byte-string>, presentation-address) // makes a copy
   end
 end function;
 
@@ -873,19 +869,9 @@ end method;
 // Not sure if we'll need this in the long run. Could have get-address-info return
 // <socket-address>s directly and skip this.
 define primary class <address-info> (<object>)
-  constant slot address-info-family :: <uint>,
-    required-init-keyword: family:;
-  constant slot address-info-socket-type :: <uint>,
-    required-init-keyword: socket-type:;
-  constant slot address-info-protocol :: <uint>,
-    required-init-keyword: protocol:;
   constant slot address-info-socket-address :: <socket-address>,
     required-init-keyword: socket-address:;
-  constant slot address-info-canonical-name :: <string>,
-    required-init-keyword: canonical-name:;
 end class;
-
-ignore(address-info-family, address-info-socket-type, address-info-protocol, address-info-canonical-name);
 
 define macro with-c-string-or-null
     { with-c-string-or-null (?c-string:name = ?string:name) ?:body end }
@@ -941,14 +927,8 @@ define method get-address-info
               end;
           if (addr*)
             let address = make(<socket-address>,
-                               string: inet-ntop(family, pointer-cast(<c-char*>, addr*)),
-                               port: addrinfo-port(info));
-            add!(infos, make(<address-info>,
-                             family: family,
-                             socket-type: info.ai-socktype,
-                             protocol: info.ai-protocol,
-                             socket-address: address,
-                             canonical-name: ensure-dylan-string(info.ai-canonname)));
+                               string: inet-ntop(family, pointer-cast(<c-char*>, addr*)));
+            add!(infos, make(<address-info>, socket-address: address));
           end;
           info := info.ai-next;
         end while;
@@ -970,7 +950,7 @@ define function getaddrinfo-error
         values(errno,
                format-to-string("%s (error %d)", message | "unknown system error", errno))
       else
-        values(#f, ensure-dylan-string(c-gai-strerror(status)))
+        values(#f, as(<byte-string>, c-gai-strerror(status)))
       end;
   let class = if (status == $eai-noname | status == $eai-nodata)
                 <host-not-found-error>
@@ -983,34 +963,6 @@ define function getaddrinfo-error
              format-string: "getaddrinfo failed for host %= service %=: %s (status %d)",
              format-arguments: list(hostname, servname, message, status)));
 end function;
-
-define function addrinfo-port (info :: <addrinfo*>) => (port :: <port>)
-  let sa = info.ai-addr;
-  let family = sa.sa-family;
-  c-ntohs(select (family)
-            $af-inet  => sin-port(pointer-cast(<sockaddr-in*>, sa));
-            $af-inet6 => sin6-port(pointer-cast(<sockaddr-in6*>, sa));
-            otherwise => 0;
-          end)
-end function;
-
-
-// This is me being lazy about figuring out exactly how to use <c-string> in the C-FFI. I
-// should go back and figure out if this method can be avoided. --cgay
-define generic ensure-dylan-string (stringy-thing) => (s :: <string>);
-
-define method ensure-dylan-string (string :: <string>) => (s :: <string>)
-  string
-end method;
-
-define method ensure-dylan-string (c-string :: <c-char*>) => (s :: <string>)
-  ensure-dylan-string(pointer-cast(<c-string>, c-string))
-end method;
-
-define method ensure-dylan-string (c-string :: <c-string>) => (s :: <string>)
-  as(<byte-string>, c-string)   // gonna go ahead and assume this does a copy.
-end method;
-
 
 // Implements the <closable-object>:common-extensions:common-dylan protocol.  `abort?` is
 // handled by more specific socket classes, i.e., <tcp-client-socket>.

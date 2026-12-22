@@ -16,7 +16,7 @@ define c-struct <addrinfo>
   pointer-type-name: <addrinfo*>;
 end c-struct;
 
-ignore(ai-flags, ai-addrlen);
+ignore(ai-flags, ai-socktype, ai-protocol, ai-addrlen, ai-canonname);
 
 define c-pointer-type <addrinfo**> => <addrinfo*>;
 
@@ -27,7 +27,7 @@ define c-struct <sockaddr>
   pointer-type-name: <sockaddr*>;
 end c-struct;
 
-ignore(sa-len, sa-data, sa-data-setter);
+ignore(sa-len, sa-family, sa-data, sa-data-setter);
 
 define c-struct <sockaddr-un>
         slot sun-len    :: <c-unsigned-char>;

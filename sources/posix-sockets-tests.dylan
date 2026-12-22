@@ -1,2 +1,0 @@
-Module: sockets-test-suite
-

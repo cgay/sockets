@@ -219,11 +219,6 @@ define method initialize
   end;
 end method;
 
-define method client-socket-class
-    (sock :: <unix-datagram-server-socket>) => (class == <unix-datagram-client-socket>)
-  <unix-datagram-client-socket>
-end method;
-
 // Receive one datagram, as for <udp-server-socket>. To reply, pass the peer address to
 // `send-bytes`. If the client didn't give its socket a local address, the peer address is
 // unnamed (its address-string is "") and there is no way to reply.

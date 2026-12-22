@@ -260,9 +260,4 @@ define module sockets-impl
               writable? };
   use strings;
   use uncommon-utils;
-
-  // For the test suite
-  export
-    <sockaddr-in>,
-    <sockaddr-in6>;
 end module sockets-impl;

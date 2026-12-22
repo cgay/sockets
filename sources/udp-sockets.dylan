@@ -20,11 +20,6 @@ define method make
   apply(make, platform-socket-class(class), initargs)
 end method;
 
-define method client-socket-class
-    (sock :: <udp-server-socket>) => (class == <udp-client-socket>)
-  <udp-client-socket>
-end method;
-
 // --------------------------------------------------------------------------------
 // UDP client sockets
 
