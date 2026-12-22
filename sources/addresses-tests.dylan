@@ -22,10 +22,15 @@ define test test-resolve-localhost ()
 end test;
 
 define test test-resolve-address ()
-  let addrs = resolve-host("127.0.0.1");
-  assert-false(addrs.empty?);
-  let strings = map(address-string, addrs);
-  assert-true(member?("127.0.0.1", strings, test: \=));
+  for (string in #["127.0.0.1", "::1"])
+    let addrs = resolve-host(string);
+    assert-equal(list(string), map-as(<list>, address-string, addrs));
+    assert-instance?(<ip-address>, addrs[0]);
+  end;
+  // Addresses that aren't valid are treated as host names, which don't exist.
+  for (string in #["1:2", "256.0.0.1"])
+    assert-signals(<socket-error>, resolve-host(string), "resolve %=", string);
+  end;
 end test;
 
 // The .invalid TLD is reserved (RFC 6761) and is guaranteed never to resolve.

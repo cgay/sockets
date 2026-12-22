@@ -956,10 +956,20 @@ end function;
 
 define method resolve-host
     (name :: <string>) => (addresses :: <sequence>)
-  // TODO: detect if `name` is a presentation address
-  let infos = get-address-info(name, "");
-  remove-duplicates!(map(address-info-socket-address, infos),
-                     test: address-equal?)
+  // Don't look up something that is already an IP address.
+  let class = case
+                member?(':', name) => <ipv6-address>;
+                every?(rcurry(member?, "0123456789."), name) => <ipv4-address>;
+                otherwise => #f;
+              end;
+  let addr = class & make(class, string: name);
+  if (addr & addr.address-bytes)
+    list(addr)
+  else
+    let infos = get-address-info(name, "");
+    remove-duplicates!(map(address-info-socket-address, infos),
+                       test: address-equal?)
+  end
 end method;
 
 

@@ -788,7 +788,8 @@ Wherever a socket needs an address a string may be used. It is converted with
    Looks up the IP addresses of a host name.
 
    :signature: resolve-host *name* => *addresses*
-   :parameter name: An instance of ``<string>``.
+   :parameter name: An instance of ``<string>``. If it is the text of an IP address the result
+     is that address, without looking anything up.
    :value addresses: A sequence of :class:`<ip-address>`, without duplicates.
    :conditions: :class:`<host-not-found-error>` if the name is unknown, or
      :class:`<address-lookup-error>` if the lookup fails for some other reason.
