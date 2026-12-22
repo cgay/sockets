@@ -16,6 +16,11 @@ on:
   # This enables the Run Workflow button on the Actions tab.
   workflow_dispatch:
 
+permissions:
+  contents: read
+  # For publishing the test report.
+  checks: write
+
 jobs:
   build-and-test:
     runs-on: ${{ matrix.os }}
