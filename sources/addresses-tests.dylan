@@ -1,9 +1,14 @@
 Module: sockets-test-suite
 
 
+// This is the only test that needs Internet access. It doesn't check for a particular address
+// because that can change.
 define test test-resolve-host ()
   let addrs = resolve-host("opendylan.org");
-  assert-equal(#["195.179.193.248"], map(address-string, addrs));
+  assert-false(addrs.empty?);
+  assert-true(every?(rcurry(instance?, <ip-address>), addrs));
+  let strings = map(address-string, addrs);
+  assert-equal(strings.size, remove-duplicates(strings, test: \=).size, "no duplicates");
 end test;
 
 define test test-resolve-localhost ()
