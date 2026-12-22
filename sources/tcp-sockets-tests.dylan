@@ -158,6 +158,20 @@ define test test-tcp-out-of-band ()
     send-bytes(client, "abc", flags: $msg-dontroute);
     assert-equal(3, receive-bytes(peer, count: 3, timeout: 5, flags: $msg-waitall));
     assert-equal("abc", buffered-string(peer), "urgent data is separate");
+
+    // Wait for urgent data.
+    assert-signals(<socket-timeout-error>, receive-bytes(peer, flags: $msg-oob, timeout: 0));
+    assert-signals(<socket-timeout-error>, receive-bytes(peer, flags: $msg-oob, timeout: 0.1));
+    let sender = make(<thread>,
+                      function: method ()
+                                  sleep(0.1);
+                                  send-bytes(client, "?", flags: $msg-oob);
+                                end);
+    assert-equal(1, receive-bytes(peer, flags: $msg-oob, timeout: 5));
+    join-thread(sender);
+    assert-equal("abc?", buffered-string(peer));
+    close-client();
+    assert-equal(0, receive-bytes(peer, flags: $msg-oob, timeout: 5), "end of input");
   end);
 end test;
 

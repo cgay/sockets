@@ -34,6 +34,8 @@ define constant $enotconn     = 57;
 define constant $msg-waitall = #x40;
 define constant $msg-eor     = #x8;
 
+define constant $pollrdhup = #x4000; // the peer has sent end of input (poll.h)
+
 define constant $sun-path-size = 104;
 
 // Whether a unix domain socket address may be "abstract": a name that starts with a NUL

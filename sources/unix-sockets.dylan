@@ -12,6 +12,7 @@ Module: sockets-impl
 // These values are the same on Linux, Darwin, and FreeBSD.
 define enum errors ()
   $eintr  = 4 "EINTR";
+  $einval = 22 "EINVAL";
   $erange = 34 "ERANGE";
 end enum;
 
@@ -756,26 +757,29 @@ define method receive-bytes
       if (buf.buffer-full-at-end?)
         buffer-ensure-space(buf);
       end;
+      local method call-recv ()
+          // Re-read the buffer state each time because buffer-ensure-space may
+          // have replaced the data vector or moved the data.
+          let data :: <byte-vector> = buf.buffer-data;
+          let epos :: <uint> = buf.buffer-epos;
+          let available :: <uint> = data.size - epos;
+          with-object-byte-storage (address = data)
+            // Take care here not to request more than a TOTAL of `count` bytes,
+            // if `count` was given, because (for example) if the MSG_WAITALL
+            // socket option has been set and we request more than the user
+            // requests we might block unexpectedly.
+            let n = iff(count,
+                        min(available, count - got),
+                        available);
+            c-recv(sock-fd, u%+(address, epos), n, flags)
+          end
+        end method;
       let n :: <integer>
-        = call-when-ready
-            ("recv", sock-fd, receive-poll-events(flags), deadline, timeout,
-             method ()
-               // Re-read the buffer state each time because buffer-ensure-space may
-               // have replaced the data vector or moved the data.
-               let data :: <byte-vector> = buf.buffer-data;
-               let epos :: <uint> = buf.buffer-epos;
-               let available :: <uint> = data.size - epos;
-               with-object-byte-storage (address = data)
-                 // Take care here not to request more than a TOTAL of `count` bytes,
-                 // if `count` was given, because (for example) if the MSG_WAITALL
-                 // socket option has been set and we request more than the user
-                 // requests we might block unexpectedly.
-                 let n = iff(count,
-                             min(available, count - got),
-                             available);
-                 c-recv(sock-fd, u%+(address, epos), n, flags)
-               end
-             end);
+        = if (logand(flags, $msg-oob) ~= 0)
+            receive-urgent-when-ready("recv", sock-fd, deadline, timeout, call-recv)
+          else
+            call-when-ready("recv", sock-fd, $pollin, deadline, timeout, call-recv)
+          end;
       if (n == 0)
         values(got, #f, #f)  // end of input (peer closed the connection)
       else
@@ -786,9 +790,40 @@ define method receive-bytes
   end
 end method;
 
-// Return the poll event that says that receiving with the given flags won't wait.
-define function receive-poll-events (flags :: <uint>) => (events :: <uint>)
-  iff(logand(flags, $msg-oob) ~= 0, $pollpri, $pollin)
+// Like call-when-ready, but for a `syscall` that receives urgent data, with $msg-oob. It
+// retries at short intervals because on macOS poll doesn't report urgent data unless there is
+// also other data to receive. Returns 0 at end of input.
+define function receive-urgent-when-ready
+    (syscall-name :: <string>, fd :: <integer>, deadline :: false-or(<integer>),
+     timeout :: <timeout>, syscall :: <function>)
+ => (result :: <integer>)
+  iterate loop ()
+    // Check this first, in case urgent data and then end of input arrive after the call.
+    let end-of-input?
+      = logand(poll-descriptor(fd, logior($pollin, $pollrdhup), c-monotonic-milliseconds()),
+               logior($pollhup, $pollrdhup)) ~= 0;
+    c-clear-errno();
+    let result :: <integer> = syscall();
+    let errno = c-errno();
+    case
+      result >= 0 =>
+        result;
+      errno == $eintr =>
+        loop();
+      // EINVAL means there is no urgent data, and EAGAIN that it was announced but hasn't
+      // arrived. EINVAL also means that it is being received along with the other data.
+      errno == $eagain
+        | (errno == $einval & socket-option(fd, $so-oobinline) == 0) =>
+        if (end-of-input?)
+          0
+        else
+          pause-before-retry(syscall-name, deadline, timeout);
+          loop()
+        end;
+      otherwise =>
+        unix-socket-error(syscall-name, errno: errno);
+    end case
+  end iterate
 end function;
 
 // UDP server sockets call POSIX recvfrom and return the peer address+port.  Each call
@@ -821,7 +856,7 @@ define function receive-datagram
       pointer-value(sockaddr-len) := size-of(<sockaddr-storage>);
       let nbytes :: <integer>
         = call-when-ready
-            ("recvfrom", fd, receive-poll-events(flags), deadline, timeout,
+            ("recvfrom", fd, $pollin, deadline, timeout,
              method ()
                pointer-value(sockaddr-len) := size-of(<sockaddr-storage>);
                let data :: <byte-vector> = buf.buffer-data;
