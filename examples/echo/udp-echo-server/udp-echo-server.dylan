@@ -1,6 +1,7 @@
 Module: udp-echo-server
 
-// This example demonstrates a UDP echo server that spawns a thread per connection.
+// This example demonstrates a UDP echo server. UDP has no connections, so one thread and one
+// socket serve all clients.
 
 define function main ()
   let args = application-arguments();
