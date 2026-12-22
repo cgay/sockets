@@ -19,12 +19,11 @@ Synopsis: Sockets for communicating between processes on one machine via a file 
 // * `close` deletes the file, if it is still the one that the socket created.
 //
 // * If the program was killed it had no chance to do that. Pass `remove-stale-file?: #t`
-//   to delete a file left behind that way: if the name is in use by a socket file that
-//   refuses connections, the file is deleted and binding is tried again. A file that is
-//   not a socket, or that another process is listening on, is never deleted, and
-//   <address-in-use-error> is signalled as usual. The default is #f because of a small
-//   race: a server that has bound its socket but isn't listening yet also refuses
-//   connections.
+//   to delete a file left behind that way: if the name is in use by a socket file that no
+//   socket is bound to any more, the file is deleted and binding is tried again. A file
+//   that is not a socket, or that is in use, is not deleted, and <address-in-use-error> is
+//   signalled as usual. The default is #f because checking and deleting isn't atomic: if
+//   two servers start at the same moment one could delete the other's new file.
 //
 // Unlike the TCP and UDP classes these are concrete classes, since their implementation
 // is entirely in terms of functions that a Windows back-end would have to provide anyway.
@@ -85,15 +84,14 @@ end function;
 
 // Bind sock to `addr`, and remember which file that created so that `close` can delete it.
 define function bind-unix-socket
-    (sock :: <unix-socket>, addr :: <unix-address>, socket-type :: <integer>,
-     remove-stale-file? :: <boolean>)
+    (sock :: <unix-socket>, addr :: <unix-address>, remove-stale-file? :: <boolean>)
  => ()
   let fd = sock.%descriptor;
   block ()
     bind(fd, addr, #f);
   exception (err :: <address-in-use-error>,
              test: method (err)
-                     remove-stale-file? & remove-stale-socket-file(addr, socket-type)
+                     remove-stale-file? & remove-stale-socket-file(addr)
                    end)
     bind(fd, addr, #f);
   end;
@@ -103,24 +101,35 @@ end function;
 
 // If `addr` names a socket file that no socket is bound to any more, delete it. Returns
 // true if the file was deleted.
+//
+// To find out, try to connect to it with both types of socket. If no socket is bound to the
+// file both are refused. If one is, connecting with the wrong type of socket fails with
+// EPROTOTYPE instead. Trying only the right type wouldn't do, because ECONNREFUSED could
+// also mean that a server isn't listening yet or, on macOS, that its listen queue is full.
 define function remove-stale-socket-file
-    (addr :: <unix-address>, socket-type :: <integer>) => (removed? :: <boolean>)
+    (addr :: <unix-address>) => (removed? :: <boolean>)
   let id = socket-file-id(addr);
   if (id)
-    let fd = socket($af-unix, socket-type, $af-unspec);
-    let stale?
-      = block ()
-          connect(fd, addr, #f, timeout: 0);
-          #f
-        cleanup
-          c-close(fd);
-        exception (<connection-refused-error>)
-          #t
-        exception (<socket-error>)
-          // For example, a timeout because the server is busy, or no permission.
-          #f
-        end;
-    stale? & remove-socket-file(addr, id)
+    // Try datagram first so that a running stream server doesn't see a connection.
+    connection-refused?(addr, $sock-dgram)
+      & connection-refused?(addr, $sock-stream)
+      & remove-socket-file(addr, id)
+  end
+end function;
+
+define function connection-refused?
+    (addr :: <unix-address>, socket-type :: <integer>) => (refused? :: <boolean>)
+  let fd = socket($af-unix, socket-type, $af-unspec);
+  block ()
+    connect(fd, addr, #f, timeout: 0);
+    #f
+  cleanup
+    c-close(fd);
+  exception (<connection-refused-error>)
+    #t
+  exception (<socket-error>)
+    // For example, EPROTOTYPE, a timeout because the server is busy, or no permission.
+    #f
   end
 end function;
 
@@ -158,7 +167,7 @@ define method initialize
   closing-socket-on-failure (sock)
     next-method();
     open-unix-descriptor(sock, $sock-stream);
-    bind-unix-socket(sock, sock.socket-address, $sock-stream, remove-stale-file?);
+    bind-unix-socket(sock, sock.socket-address, remove-stale-file?);
     listen(sock.%descriptor, backlog: backlog);
   end;
 end method;
@@ -206,7 +215,7 @@ define method initialize
   closing-socket-on-failure (sock)
     next-method();
     open-unix-descriptor(sock, $sock-dgram);
-    bind-unix-socket(sock, sock.socket-address, $sock-dgram, remove-stale-file?);
+    bind-unix-socket(sock, sock.socket-address, remove-stale-file?);
   end;
 end method;
 
@@ -239,8 +248,7 @@ define method initialize
     next-method();
     open-unix-descriptor(sock, $sock-dgram);
     if (local-address)
-      bind-unix-socket(sock, ensure-unix-address(local-address), $sock-dgram,
-                       remove-stale-file?);
+      bind-unix-socket(sock, ensure-unix-address(local-address), remove-stale-file?);
     end;
     // This only records the peer address, so it doesn't wait.
     connect(sock.%descriptor, sock.socket-address, #f);

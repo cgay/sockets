@@ -416,3 +416,19 @@ define test test-shutdown ()
                    "can't send after shutting down output");
   end);
 end test;
+
+// On macOS shutting down both directions fails if input is already shut down.
+define test test-shutdown-both-after-end-of-input ()
+  call-with-tcp-pair("127.0.0.1", method (client, peer, close-client)
+    shutdown(client, #"output");
+    assert-equal(0, receive-bytes(peer, timeout: 5));
+    assert-no-errors(shutdown(peer, #"both"));
+    assert-equal(0, receive-bytes(client, timeout: 5), "output was shut down");
+  end);
+  let fd = socket($af-inet, $sock-stream, $af-unspec);
+  block ()
+    assert-signals(<socket-error>, shutdown(fd, #"both"), "not connected");
+  cleanup
+    c-close(fd);
+  end;
+end test;

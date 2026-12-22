@@ -224,6 +224,11 @@ define function call-when-ready
             pause-before-retry(syscall-name, deadline, timeout);
           end;
           loop();
+        // This is how macOS says that the receiver's queue is full, even if the
+        // descriptor is in blocking mode.
+        errno == $enobufs & events == $pollout & unix-datagram-descriptor?(fd) =>
+          pause-before-retry(syscall-name, deadline, timeout);
+          loop();
         otherwise =>
           // Note that a blocking descriptor fails with EAGAIN when a timeout set with
           // the SO_RCVTIMEO or SO_SNDTIMEO option expires, which is signalled as a
@@ -234,7 +239,14 @@ define function call-when-ready
   end iterate
 end function;
 
-// Wait a short time before retrying a system call that failed with EAGAIN, for the cases
+// Return true if `fd` is a unix domain datagram socket.
+define function unix-datagram-descriptor?
+    (fd :: <integer>) => (unix-datagram? :: <boolean>)
+  socket-option(fd, $so-type) == $sock-dgram
+    & instance?(host-and-port(fd), <unix-address>)
+end function;
+
+// Wait a short time before retrying a system call that would block, for the cases
 // in which poll can't tell when it would succeed. Signals <socket-timeout-error> if
 // `deadline` has passed.
 define function pause-before-retry
@@ -316,7 +328,15 @@ define method shutdown
               #"both" => $shut-rdwr;
             end;
   with-unix-socket-error ("shutdown")
-    c-shutdown(fd, how)
+    let status = c-shutdown(fd, how);
+    if (status < 0 & direction == #"both" & c-errno() == $enotconn)
+      // If input is already shut down, which includes when the peer has sent end of input,
+      // macOS fails without shutting down output. If the socket really isn't connected
+      // this fails too.
+      c-shutdown(fd, $shut-wr)
+    else
+      status
+    end
   end;
 end method;
 
@@ -822,7 +842,8 @@ define function connect
               unix-socket-error("connect", errno: connect-errno);
             end;
           // On Linux this means that a unix domain server's listen queue is full, and the
-          // connection has not been started.
+          // connection has not been started. (macOS fails with ECONNREFUSED instead, which
+          // can't be distinguished from there being no server.)
           errno == $eagain
             & addr.address-family == $af-unix
             & (deadline | descriptor-nonblocking?(sock-fd)) =>

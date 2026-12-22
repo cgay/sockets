@@ -45,10 +45,10 @@ behind, and the next attempt to use the same address signals
 
    :keyword required address: The pathname to create.
    :keyword backlog: The maximum number of connections waiting to be accepted.
-   :keyword remove-stale-file?: If true, and the pathname is a socket file that refuses
-     connections, delete it and try again. A file that isn't a socket, or that belongs to a
-     running server, is never deleted. The default is ``#f``, because a server that is just
-     starting up may also refuse connections for a moment.
+   :keyword remove-stale-file?: If true, and the pathname is a socket file that no socket is
+     using any more, delete it and try again. A file that isn't a socket, or that belongs
+     to a running server, is not deleted. The default is ``#f``, because if two servers
+     start at the same moment one could delete the other's new file.
    :keyword timeout: The default timeout in seconds, or ``#f`` to wait forever.
 
 .. class:: <unix-client-socket>
@@ -60,6 +60,10 @@ behind, and the next attempt to use the same address signals
    :keyword required address: The pathname of the server.
    :keyword timeout: The default timeout in seconds, or ``#f`` to wait forever. This
      includes the time to connect.
+
+   If the server has too many connections waiting to be accepted, connecting waits on Linux,
+   but on macOS it signals :class:`<connection-refused-error>`, as it does if there is no
+   server.
 
 .. class:: <unix-datagram-server-socket>
 

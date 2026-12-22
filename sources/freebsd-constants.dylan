@@ -25,6 +25,8 @@ define constant $eaddrinuse   = 48;
 define constant $econnreset   = 54;
 define constant $etimedout    = 60;
 define constant $econnrefused = 61;
+define constant $enobufs      = 55;
+define constant $enotconn     = 57;
 
 define constant $sun-path-size = 104;
 

@@ -116,26 +116,32 @@ define test test-unix-timeouts ()
   end);
 end test;
 
-// Make clients until the server's listen queue is full and connecting times out. Adds the
-// clients to `clients`.
+define function linux? () => (linux? :: <boolean>, reason :: <string>)
+  values($os-name == #"linux", "Linux only")
+end function;
+
+// Make clients until the server's listen queue is full. Adds the clients to `clients` and
+// returns the error that says that the queue is full, or #f if that didn't happen. It's a
+// timeout on Linux, but macOS refuses the connection.
 define function fill-listen-queue
-    (path :: <string>, clients :: <stretchy-vector>) => (timed-out? :: <boolean>)
+    (path :: <string>, clients :: <stretchy-vector>) => (err :: false-or(<socket-error>))
   block ()
     for (i from 0 below 100)
       add!(clients, make(<unix-client-socket>, address: path, timeout: 0.1));
     end;
     #f
-  exception (<socket-timeout-error>)
-    #t
+  exception (err :: type-union(<socket-timeout-error>, <connection-refused-error>))
+    err
   end
 end function;
 
-define test test-unix-connect-waits-for-listen-queue ()
+define test test-unix-connect-waits-for-listen-queue (when: linux?)
   call-with-socket-path(method (path)
     with-socket (server = make(<unix-server-socket>, address: path, backlog: 1))
       let clients = make(<stretchy-vector>);
       block ()
-        assert-true(fill-listen-queue(path, clients), "times out if the queue stays full");
+        assert-instance?(<socket-timeout-error>, fill-listen-queue(path, clients),
+                         "times out if the queue stays full");
         // With no timeout, connecting waits until there's room in the queue.
         let accepter = make(<thread>,
                             function: method ()
@@ -204,9 +210,7 @@ define test test-unix-path-length ()
   end);
 end test;
 
-define test test-unix-abstract-address (when: method ()
-                                                values($os-name == #"linux", "Linux only")
-                                              end)
+define test test-unix-abstract-address (when: linux?)
   let name = format-to-string("\0sockets-test-%d", current-process-id());
   with-socket (server = make(<unix-datagram-server-socket>, address: name),
                client = make(<unix-datagram-client-socket>, address: name,
@@ -294,12 +298,32 @@ define test test-unix-busy-server-is-not-stale ()
     with-socket (server = make(<unix-server-socket>, address: path, backlog: 1))
       let clients = make(<stretchy-vector>);
       block ()
-        assert-true(fill-listen-queue(path, clients));
+        assert-true(fill-listen-queue(path, clients), "listen queue is full");
+        assert-true(clients.size > 0);
         assert-signals(<address-in-use-error>,
                        make(<unix-server-socket>, address: path, remove-stale-file?: #t));
+        assert-true(file-exists?(path));
       cleanup
         do(close, clients);
       end;
+    end;
+  end);
+end test;
+
+// A server that has bound its socket but isn't listening yet refuses connections, but it
+// isn't gone either.
+define test test-unix-starting-server-is-not-stale ()
+  call-with-socket-path(method (path)
+    let fd = socket($af-unix, $sock-stream, $af-unspec);
+    block ()
+      bind(fd, as(<unix-address>, path), #f);
+      for (class in list(<unix-server-socket>, <unix-datagram-server-socket>))
+        assert-signals(<address-in-use-error>,
+                       make(class, address: path, remove-stale-file?: #t));
+      end;
+      assert-true(file-exists?(path));
+    cleanup
+      c-close(fd);
     end;
   end);
 end test;
@@ -353,11 +377,24 @@ define test test-unix-datagram-send-waits ()
                  client = make(<unix-datagram-client-socket>, address: path,
                                local-address: client-path))
       let addr = as(<unix-address>, client-path);
+      let sent = 0;
       assert-signals(<socket-timeout-error>,
                      for (i from 0 below 100_000)
                        send-bytes(client, "x", timeout: 0.1);
+                       sent := sent + 1;
                      end,
                      "connected");
+      // Without a timeout the library doesn't poll before sending, so this is different.
+      let receiver = make(<thread>,
+                          function: method ()
+                                      sleep(0.1);
+                                      for (i from 0 to sent)
+                                        receive-bytes(server, timeout: 10);
+                                      end
+                                    end);
+      assert-no-errors(send-bytes(client, "y"), "connected, with no timeout");
+      join-thread(receiver);
+      assert-equal(sent + 1, buffered-string(server).size);
       let count = 0;
       assert-signals(<socket-timeout-error>,
                      for (i from 0 below 100_000)
