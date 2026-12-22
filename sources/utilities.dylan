@@ -92,8 +92,7 @@ define sealed inline method size
   buf.buffer-data.size
 end method;
 
-// TODO: Rename; could indicate the number of free bytes or unconsumed bytes.
-define inline function available-bytes
+define inline function unconsumed-bytes
     (buf :: <socket-buffer>) => (unconsumed :: <uint>)
   buf.buffer-epos - buf.buffer-bpos
 end function;

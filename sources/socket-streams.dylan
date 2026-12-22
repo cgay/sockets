@@ -92,7 +92,7 @@ define method do-next-input-buffer
   ignore(wait?, bytes);
   let sock = stream.stream-socket;
   let from :: <socket-buffer> = sock.socket-input-buffer;
-  if (from.available-bytes == 0)
+  if (from.unconsumed-bytes == 0)
     if (stream.force-output-before-read?)
       force-output(stream);
     end;
@@ -103,7 +103,7 @@ define method do-next-input-buffer
   end;
   let to :: <buffer> = stream.stream-input-buffer;
   let bpos :: <uint> = from.buffer-bpos;
-  let nbytes :: <uint> = min(from.available-bytes, to.buffer-size);
+  let nbytes :: <uint> = min(from.unconsumed-bytes, to.buffer-size);
   if (nbytes > 0)
     copy-into-buffer!(to, 0, from.buffer-data, start: bpos, end: bpos + nbytes);
     from.buffer-bpos := bpos + nbytes;

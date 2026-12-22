@@ -223,10 +223,10 @@ define method receive-byte
     (sock :: <socket>, #key timeout :: <timeout> = sock.socket-timeout)
  => (byte :: <byte?>)
   let buf = sock.socket-input-buffer;
-  if (buf.available-bytes == 0)
+  if (buf.unconsumed-bytes == 0)
     receive-bytes(sock, timeout: timeout);
   end;
-  if (buf.available-bytes > 0)
+  if (buf.unconsumed-bytes > 0)
     let byte = buf.buffer-data[buf.buffer-bpos];
     inc!(buf.buffer-bpos);
     byte

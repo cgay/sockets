@@ -283,7 +283,7 @@ define method wait-for-socket
     (sock :: <socket>, #key input? :: <boolean> = #t, output? :: <boolean>,
                             timeout :: <timeout>)
  => (input-ready? :: <boolean>, output-ready? :: <boolean>)
-  if (input? & sock.socket-input-buffer.available-bytes > 0)
+  if (input? & sock.socket-input-buffer.unconsumed-bytes > 0)
     // Data that has already been received can be read without waiting. Check whether
     // output is possible too, but don't wait for it.
     let output-ready?
