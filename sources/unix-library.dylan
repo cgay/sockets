@@ -109,8 +109,6 @@ define module posix-sockets
     descriptor-nonblocking?, descriptor-nonblocking?-setter,
     c-errno,
     c-clear-errno,
-    c-h-errno,
-    c-clear-h-errno,
     c-strerror-r,
 
     with-sockaddr;

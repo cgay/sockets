@@ -405,17 +405,5 @@ define c-function c-clear-errno
   c-name: "sockets_clear_errno";
 end c-function;
 
-define c-function c-h-errno
-  c-name: "sockets_h_errno";
-  result errnum :: <c-int>;
-end c-function;
-
-define c-function c-clear-h-errno
-  c-name: "sockets_clear_h_errno";
-end c-function;
-
-// TODO: unignore
-ignore(c-h-errno, c-clear-h-errno);
-
 // c-strerror-r is defined in the platform-specific files because glibc's strerror_r is
 // the GNU variant, which returns a char*.

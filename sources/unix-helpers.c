@@ -1,6 +1,5 @@
 #include <errno.h>
 #include <fcntl.h>
-#include <netdb.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/time.h>
@@ -16,16 +15,6 @@ int sockets_errno (void) {
 
 void sockets_clear_errno (void) {
   errno = 0;
-}
-
-int sockets_h_errno(void)
-{
-  return h_errno;               /* netdb.h */
-}
-
-void sockets_clear_h_errno(void)
-{
-  h_errno = 0;                  /* netdb.h */
 }
 
 /* fcntl is variadic, and on arm64 macOS variadic arguments are passed differently
