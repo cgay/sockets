@@ -21,8 +21,7 @@ clients and servers in [examples/echo](examples/echo).
 
 ## Platforms
 
-The library is tested on Linux and macOS. There is code for FreeBSD, but it has never been
-built or tested there. Windows is not supported.
+The library is tested on Linux, macOS, and FreeBSD. Windows is not supported.
 
 ## Building and testing
 

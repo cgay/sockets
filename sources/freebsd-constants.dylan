@@ -2,8 +2,7 @@ Module: sockets-impl
 
 // FreeBSD constant values. These have been compared with the headers in the FreeBSD source
 // (sys/socket.h, sys/errno.h, sys/un.h, netinet/tcp.h, and netdb.h) for releases 13.5 and
-// 14.3 and the main branch as of December 2026, but this library has never been built or
-// tested on FreeBSD.
+// 14.3 and the main branch as of December 2026. The GitHub workflow tests on 14.4.
 
 define constant $somaxconn = 128;
 

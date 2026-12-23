@@ -61,3 +61,41 @@ jobs:
         uses: mikepenz/action-junit-report@v4
         with:
           report_paths: '**/_build/TEST-*.xml'
+
+  # GitHub has no FreeBSD runners, so this job uses a virtual machine.
+  freebsd:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build and run sockets-test-suite
+        uses: vmactions/freebsd-vm@v1
+        with:
+          # The FreeBSD release that the Open Dylan binaries were built on.
+          release: "14.4"
+          prepare: pkg install -y git-lite
+          run: |
+            set -e
+            version=2026.2
+            fetch -o /tmp/opendylan.tar.bz2 "https://github.com/dylan-lang/opendylan/releases/download/v${version}.0/opendylan-${version}-x86_64-freebsd.tar.bz2"
+            mkdir -p /opt
+            tar -xjf /tmp/opendylan.tar.bz2 -C /opt
+            export PATH="/opt/opendylan-${version}/bin:$PATH"
+            deft update
+            deft build --all
+            deft build testworks-run
+            # Files are only copied back from the virtual machine if this script succeeds, so
+            # let it succeed and check for test failures after the report is published.
+            _build/bin/testworks-run --load libsockets-test-suite.so --report surefire --report-file _build/TEST-sockets.xml \
+              || touch _build/test-suite-failed
+
+      - name: Publish test report
+        if: success() || failure()
+        uses: mikepenz/action-junit-report@v4
+        with:
+          check_name: JUnit Test Report (FreeBSD)
+          report_paths: '**/_build/TEST-*.xml'
+
+      - name: Check for test failures
+        run: test ! -e _build/test-suite-failed
