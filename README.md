@@ -16,8 +16,9 @@ The library exports two modules:
 * `posix-sockets` is a thin layer over the C functions. See
   [doc/source/posix-sockets.rst](doc/source/posix-sockets.rst).
 
-There are example
-clients and servers in [examples/echo](examples/echo).
+There are example clients and servers in [examples/echo](examples/echo).
+
+Full documentation can be found here: https://package.opendylan.org/sockets
 
 ## Platforms
 
@@ -25,25 +26,17 @@ The library is tested on Linux, macOS, and FreeBSD. Windows is not supported.
 
 ## Building and testing
 
-Open Dylan 2026.2 or later is required. Run these commands in the top-level directory. The first installs the libraries that this
-one depends on.
+Open Dylan 2026.2 or later is required. Run these commands in the top-level
+directory. The first installs the libraries that this one depends on.
 
 ```shell
 deft update
-deft build sockets
+deft test sockets-test-suite
 ```
 
-The test suite is a shared library, which is run by `testworks-run`. (`deft test` doesn't
-run it.) One test needs Internet access, to look up a host name.
+One test needs Internet access, to look up a host name.
 
-```shell
-deft build testworks-run sockets-test-suite
-_build/bin/testworks-run --load libsockets-test-suite.so
-```
-
-On macOS the file is `libsockets-test-suite.dylib`.
-
-To compare the speed of this library with that of Open Dylan's `network` library:
+To compare the speed of this library with that of Open Dylan's `sockets:network` module:
 
 ```shell
 deft build stream-benchmark
