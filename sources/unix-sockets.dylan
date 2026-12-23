@@ -1017,7 +1017,7 @@ define method resolve-host
   if (addr & addr.address-bytes)
     list(addr)
   else
-    let infos = get-address-info(name, "");
+    let infos = get-address-info(name, #f);
     remove-duplicates!(map(address-info-socket-address, infos),
                        test: address-equal?)
   end
