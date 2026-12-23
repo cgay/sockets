@@ -282,6 +282,12 @@ define test test-connect-all-addresses-fail ()
   assert-equal(fd, fd2, "the descriptor of each attempt was closed");
 end test;
 
+// On FreeBSD, connecting to a server whose listen queue is full fails with ECONNRESET
+// instead of waiting.
+define function full-listen-queue-waits? () => (waits? :: <boolean>, reason :: <string>)
+  values($os-name ~== #"freebsd", "FreeBSD resets connections when the listen queue is full")
+end function;
+
 // Call `fn` when the listen queue of `server` is full, so that connecting to it waits.
 define function call-with-full-listen-queue
     (server :: <tcp-server-socket>, fn :: <function>) => ()
@@ -306,7 +312,7 @@ define function call-with-full-listen-queue
 end function;
 
 // The timeout must leave time to try the second address when the first doesn't respond.
-define test test-connect-timeout-is-shared ()
+define test test-connect-timeout-is-shared (when: full-listen-queue-waits?)
   with-socket (server1 = make(<tcp-server-socket>, address: "::1", port: 0, backlog: 1),
                server2 = make(<tcp-server-socket>,
                               address: "127.0.0.1", port: server1.socket-port))
@@ -500,7 +506,7 @@ define test test-accept-timeout ()
   end;
 end test;
 
-define test test-connect-timeout ()
+define test test-connect-timeout (when: full-listen-queue-waits?)
   // Fill the server's listen queue without accepting. On Linux, once the queue is full
   // new connection attempts are ignored rather than refused, so connect waits.
   with-socket (server = make(<tcp-server-socket>,
