@@ -61,7 +61,7 @@ Sockets
 
    :keyword required address: The address to connect to, or for server sockets, to listen
      on. An instance of :class:`<socket-address>`, or a string to convert to one.
-   :keyword timeout: The initial value of :func:`socket-timeout`. The default is ``#f``.
+   :keyword timeout: The initial value of :func:`socket-timeout`. The default is :drm:`#f`.
    :keyword input-buffer: The :class:`<socket-buffer>` for received data. By default a new one
      is made.
    :keyword descriptor: An existing socket descriptor to use rather than creating one. The
@@ -160,8 +160,8 @@ Sockets
    :signature: socket-descriptor *socket* #key *error?* => *descriptor*
    :parameter socket: An instance of :class:`<socket>`.
    :parameter #key error?: What to do if the socket is closed. If true, the default, signal
-     :class:`<socket-error>`, otherwise return ``#f``.
-   :value descriptor: An integer or ``#f``.
+     :class:`<socket-error>`, otherwise return :drm:`#f`.
+   :value descriptor: An integer or :drm:`#f`.
 
 TCP sockets
 -----------
@@ -178,7 +178,7 @@ TCP sockets
      than one address they are tried in order until one works.
    :keyword required port: The server's port.
    :keyword timeout: The initial :func:`socket-timeout` in seconds. The default is
-     ``#f``, which means to wait forever. This includes the time to connect. If
+     :drm:`#f`, which means to wait forever. This includes the time to connect. If
      there is more than one address to try, each gets an equal share of the time that
      remains.
 
@@ -202,7 +202,7 @@ TCP sockets
    :keyword backlog: The maximum number of connections waiting to be accepted. The
      default is ``$somaxconn``, which depends on the OS.
    :keyword timeout: The initial :func:`socket-timeout` in seconds. The default is
-     ``#f``, which means to wait forever.
+     :drm:`#f`, which means to wait forever.
 
    :conditions: :class:`<address-in-use-error>` if another socket is using the address and
      port.
@@ -232,7 +232,7 @@ reordered.
    :keyword required address: The server's IP address or host name.
    :keyword required port: The server's port.
    :keyword timeout: The initial :func:`socket-timeout` in seconds. The default is
-     ``#f``, which means to wait forever.
+     :drm:`#f`, which means to wait forever.
 
    Making one doesn't contact the server, so it succeeds even if there isn't one.
 
@@ -248,7 +248,7 @@ reordered.
    :keyword required port: The local port, or 0 to have the OS choose one. See
      :gf:`socket-port`.
    :keyword timeout: The initial :func:`socket-timeout` in seconds. The default is
-     ``#f``, which means to wait forever.
+     :drm:`#f`, which means to wait forever.
 
 Unix domain sockets
 -------------------
@@ -288,10 +288,10 @@ behind, and the next attempt to use the same address signals
      default is ``$somaxconn``, which depends on the OS.
    :keyword remove-stale-file?: If true, and the pathname is a socket file that no socket is
      using any more, delete it and try again. A file that isn't a socket, or that belongs
-     to a running server, is not deleted. The default is ``#f``, because if two servers
+     to a running server, is not deleted. The default is :drm:`#f`, because if two servers
      start at the same moment one could delete the other's new file.
    :keyword timeout: The initial :func:`socket-timeout` in seconds. The default is
-     ``#f``, which means to wait forever.
+     :drm:`#f`, which means to wait forever.
 
 .. class:: <unix-client-socket>
 
@@ -301,7 +301,7 @@ behind, and the next attempt to use the same address signals
 
    :keyword required address: The pathname of the server.
    :keyword timeout: The initial :func:`socket-timeout` in seconds. The default is
-     ``#f``, which means to wait forever. This includes the time to connect.
+     :drm:`#f`, which means to wait forever. This includes the time to connect.
 
    If the server has too many connections waiting to be accepted, connecting waits on Linux,
    but on macOS it signals :class:`<connection-refused-error>`, as it does if there is no
@@ -317,7 +317,7 @@ behind, and the next attempt to use the same address signals
    :keyword required address: The pathname to create.
    :keyword remove-stale-file?: As for :class:`<unix-server-socket>`.
    :keyword timeout: The initial :func:`socket-timeout` in seconds. The default is
-     ``#f``, which means to wait forever.
+     :drm:`#f`, which means to wait forever.
 
 .. class:: <unix-datagram-client-socket>
 
@@ -332,7 +332,7 @@ behind, and the next attempt to use the same address signals
    :keyword remove-stale-file?: As for :class:`<unix-server-socket>`, but applies to
      ``local-address:``.
    :keyword timeout: The initial :func:`socket-timeout` in seconds. The default is
-     ``#f``, which means to wait forever.
+     :drm:`#f`, which means to wait forever.
 
 Sending and receiving
 ---------------------
@@ -361,7 +361,7 @@ buffer. It's up to the caller to consume the data, as described under
      server sockets. Client sockets already have a destination.
    :parameter #key port: The port to send to, if *address* is an IP address.
    :parameter #key timeout: A :const:`<timeout>`. The default is the socket's
-     :func:`socket-timeout`, or ``#f`` for a descriptor.
+     :func:`socket-timeout`, or :drm:`#f` for a descriptor.
    :parameter #key flags: A ``logior`` of the constants described under `Flags`_. The default
      is 0.
    :conditions: :class:`<socket-timeout-error>` if the bytes can't all be sent in time, in
@@ -385,15 +385,15 @@ buffer. It's up to the caller to consume the data, as described under
    :parameter #key buffer: The :class:`<socket-buffer>` to use. It is required for a
      descriptor, and not allowed for a :class:`<socket>`, which has its own.
    :parameter #key timeout: A :const:`<timeout>`. The default is the socket's
-     :func:`socket-timeout`, or ``#f`` for a descriptor.
+     :func:`socket-timeout`, or :drm:`#f` for a descriptor.
    :parameter #key flags: A ``logior`` of the constants described under `Flags`_. The default
      is 0.
    :value nbytes: The number of bytes received by this call. For a connection, 0 means end of
      input: the peer closed the connection or shut down its output. It is less than *count*
      only if end of input was reached or :const:`$msg-peek` was used.
    :value peer-address: For a datagram server socket, the sender's
-     :class:`<socket-address>`. Otherwise ``#f``.
-   :value peer-port: For a datagram server socket, the sender's port. Otherwise ``#f``.
+     :class:`<socket-address>`. Otherwise :drm:`#f`.
+   :value peer-port: For a datagram server socket, the sender's port. Otherwise :drm:`#f`.
    :conditions: :class:`<socket-timeout-error>` if the data doesn't arrive in time. Any data
      that did arrive is in the buffer. :class:`<socket-error>` if the buffer would have to
      grow larger than 64 KB.
@@ -407,7 +407,7 @@ buffer. It's up to the caller to consume the data, as described under
    :parameter socket: An instance of :class:`<socket>`.
    :parameter #key timeout: A :const:`<timeout>`. The default is the socket's
      :func:`socket-timeout`.
-   :value byte: An integer from 0 to 255, or ``#f`` at end of input.
+   :value byte: An integer from 0 to 255, or :drm:`#f` at end of input.
    :conditions: :class:`<socket-timeout-error>` if no data arrives in time.
 
 .. generic-function:: receive-line
@@ -423,8 +423,8 @@ buffer. It's up to the caller to consume the data, as described under
    :parameter #key timeout: A :const:`<timeout>` for receiving the whole line. The default is
      the socket's :func:`socket-timeout`.
    :value line: A new string that contains the line without its line ending.
-   :value newline?: ``#t`` if the line had a line ending, or ``#f`` if it was ended by the end
-     of input. At end of input the result is ``""`` and ``#f``.
+   :value newline?: :drm:`#t` if the line had a line ending, or :drm:`#f` if it was ended by the end
+     of input. At end of input the result is ``""`` and :drm:`#f`.
    :conditions: :class:`<socket-timeout-error>` if the whole line doesn't arrive in time. The
      part that did arrive stays in the input buffer, so it's possible to try again.
      :class:`<socket-error>` if the line is too long for the input buffer, which can't grow
@@ -617,7 +617,7 @@ it expires :class:`<socket-timeout-error>` is signalled. The socket can still be
 
 .. type:: <timeout>
 
-   A number of seconds, not necessarily an integer, or ``#f`` to wait forever. 0 means don't
+   A number of seconds, not necessarily an integer, or :drm:`#f` to wait forever. 0 means don't
    wait: the operation times out unless it can be done immediately. A negative number is an
    error.
 
@@ -629,7 +629,7 @@ it expires :class:`<socket-timeout-error>` is signalled. The socket can still be
 
    :signature: socket-timeout *socket* => *timeout*
    :parameter socket: An instance of :class:`<socket>`.
-   :value timeout: A :const:`<timeout>`. It is ``#f`` unless it was set with the ``timeout:``
+   :value timeout: A :const:`<timeout>`. It is :drm:`#f` unless it was set with the ``timeout:``
      init keyword or :func:`socket-timeout-setter`.
 
 .. function:: socket-timeout-setter
@@ -649,17 +649,17 @@ it expires :class:`<socket-timeout-error>` is signalled. The socket can still be
 
    :signature: wait-for-socket *socket* #key *input?* *output?* *timeout* => *input-ready?* *output-ready?*
    :parameter socket: An instance of :class:`<socket>`, or a socket descriptor.
-   :parameter #key input?: Whether to wait for input. The default is ``#t``.
-   :parameter #key output?: Whether to wait until output is possible. The default is ``#f``.
-   :parameter #key timeout: A :const:`<timeout>`. The default is ``#f``, even if the socket has
+   :parameter #key input?: Whether to wait for input. The default is :drm:`#t`.
+   :parameter #key output?: Whether to wait until output is possible. The default is :drm:`#f`.
+   :parameter #key timeout: A :const:`<timeout>`. The default is :drm:`#f`, even if the socket has
      a :func:`socket-timeout`.
-   :value input-ready?: ``#t`` if receiving won't wait. That includes when it would report end
+   :value input-ready?: :drm:`#t` if receiving won't wait. That includes when it would report end
      of input or an error, and when there is data in the socket's input buffer. For a server
      socket it means that :gf:`accept` won't wait.
-   :value output-ready?: ``#t`` if sending can make progress without waiting.
+   :value output-ready?: :drm:`#t` if sending can make progress without waiting.
    :conditions: :class:`<socket-error>` if *input?* and *output?* are both false.
 
-   If the timeout expires both values are ``#f``. No error is signalled.
+   If the timeout expires both values are :drm:`#f`. No error is signalled.
 
 Streams
 -------
@@ -691,7 +691,7 @@ modules of the ``io`` library.
      ``#"output"``.
    :keyword buffer-size: The size in bytes of the input buffer and of the output buffer.
    :keyword force-output-before-read?: Whether to send buffered output before waiting for
-     input. The default is ``#t``. Use ``#f`` if one thread reads from the stream while
+     input. The default is :drm:`#t`. Use :drm:`#f` if one thread reads from the stream while
      another writes to it.
 
    Output is sent when the buffer fills, when ``force-output`` or ``close`` is called, and
@@ -789,7 +789,7 @@ Wherever a socket needs an address a string may be used. It is converted with
    :keyword required string: The text of the address. It may include a zone, as in
      ``"fe80::1%eth0"``. It isn't checked until the address is used, when
      :class:`<invalid-ip-address>` is signalled if it isn't valid.
-   :keyword zone: The zone, a string such as ``"eth0"``, or ``#f``, the default. This is
+   :keyword zone: The zone, a string such as ``"eth0"``, or :drm:`#f`, the default. This is
      another way to supply it. See :gf:`address-zone`.
 
 .. class:: <unix-address>
@@ -863,7 +863,7 @@ Wherever a socket needs an address a string may be used. It is converted with
 
    :signature: address-zone *address* => *zone*
    :parameter address: An instance of :class:`<ipv6-address>`.
-   :value zone: An instance of ``<string>``, or ``#f``.
+   :value zone: An instance of ``<string>``, or :drm:`#f`.
 
    A zone is the name of an interface, such as ``"eth0"``, or its number, such as ``"2"``. A
    link-local address (one that starts with ``fe80:``) can't be used without one. Using an
@@ -924,8 +924,8 @@ Errors
 
    :superclasses: ``<simple-error>``
 
-   :keyword errno: The value for :gf:`socket-error-errno`. The default is ``#f``.
-   :keyword bytes-sent: The value for :func:`socket-error-bytes-sent`. The default is ``#f``.
+   :keyword errno: The value for :gf:`socket-error-errno`. The default is :drm:`#f`.
+   :keyword bytes-sent: The value for :func:`socket-error-bytes-sent`. The default is :drm:`#f`.
      This is for :gf:`send-bytes` methods for your own subclasses of :class:`<socket>`.
 
 .. generic-function:: socket-error-errno
@@ -934,7 +934,7 @@ Errors
 
    :signature: socket-error-errno *error* => *errno*
    :parameter error: An instance of :class:`<socket-error>`.
-   :value errno: An integer, or ``#f`` if the error didn't come from a system call. The values
+   :value errno: An integer, or :drm:`#f` if the error didn't come from a system call. The values
      differ between operating systems.
 
 .. function:: socket-error-bytes-sent
@@ -943,7 +943,7 @@ Errors
 
    :signature: socket-error-bytes-sent *error* => *nbytes*
    :parameter error: An instance of :class:`<socket-error>`.
-   :value nbytes: An integer, or ``#f`` if the error wasn't signalled by :gf:`send-bytes`.
+   :value nbytes: An integer, or :drm:`#f` if the error wasn't signalled by :gf:`send-bytes`.
 
    After a :class:`<socket-timeout-error>` this makes it possible to send the rest of the data
    later, by adding the value to the ``start:`` argument. "Sent" means that the OS accepted the
@@ -1071,7 +1071,7 @@ Options for all sockets
 
 .. constant:: $so-linger
 
-   ``SO_LINGER``. How long closing the socket waits for data to be sent, or ``#f``, the
+   ``SO_LINGER``. How long closing the socket waits for data to be sent, or :drm:`#f`, the
    default, to not wait and send the data in the background. If it is 0, closing a TCP socket
    discards the data and resets the connection. The unit is seconds, except on macOS, where it
    is hundredths of a second. See :const:`$so-linger-sec`.
@@ -1095,7 +1095,7 @@ Options for all sockets
 
 .. constant:: $so-rcvtimeo
 
-   ``SO_RCVTIMEO``. The OS's timeout for receiving, in seconds, or ``#f`` for none. It need not
+   ``SO_RCVTIMEO``. The OS's timeout for receiving, in seconds, or :drm:`#f` for none. It need not
    be an integer. This has no effect on a :class:`<socket>`, only on a descriptor that is in
    blocking mode. Use :func:`socket-timeout` instead.
 

@@ -62,7 +62,7 @@ Making connections
    :parameter address: An instance of :class:`<socket-address>`. If it is a :class:`<host>` its
      first address is used.
    :parameter port: An integer, or 0 to have the OS choose one. It is ignored for a
-     :class:`<unix-address>`, and may be ``#f``.
+     :class:`<unix-address>`, and may be :drm:`#f`.
    :conditions: :class:`<address-in-use-error>` and other kinds of :class:`<socket-error>`.
 
 .. function:: listen
@@ -82,7 +82,7 @@ Making connections
 
    :signature: posix-accept *descriptor* #key *timeout* => *peer-descriptor* *peer-address* *peer-port*
    :parameter descriptor: An integer.
-   :parameter #key timeout: A :const:`<timeout>`. The default is ``#f``.
+   :parameter #key timeout: A :const:`<timeout>`. The default is :drm:`#f`.
    :value peer-descriptor: The descriptor of a new socket that is connected to the client.
    :value peer-address: The client's :class:`<socket-address>`.
    :value peer-port: The client's port, or 0 for a unix domain socket.
@@ -96,8 +96,8 @@ Making connections
    :parameter descriptor: An integer.
    :parameter address: An instance of :class:`<socket-address>`. If it is a :class:`<host>` only
      its first address is tried. To try another, make another socket.
-   :parameter port: An integer. It is ignored for a :class:`<unix-address>`, and may be ``#f``.
-   :parameter #key timeout: A :const:`<timeout>`. The default is ``#f``.
+   :parameter port: An integer. It is ignored for a :class:`<unix-address>`, and may be :drm:`#f`.
+   :parameter #key timeout: A :const:`<timeout>`. The default is :drm:`#f`.
    :conditions: :class:`<connection-refused-error>`, :class:`<socket-timeout-error>`, and other
      kinds of :class:`<socket-error>`.
 
@@ -191,9 +191,9 @@ Addresses
    Calls ``getaddrinfo`` to look up a host name. :gf:`resolve-host` is simpler.
 
    :signature: get-address-info *host* *service* #key *family-hint* *socktype-hint* *protocol-hint* *flags-hint* => *infos*
-   :parameter host: A host name or the text of an IP address, or ``#f`` for this machine.
-   :parameter service: The name of a service, a port number as a string, or ``#f``. *host* and
-     *service* can't both be ``#f``.
+   :parameter host: A host name or the text of an IP address, or :drm:`#f` for this machine.
+   :parameter service: The name of a service, a port number as a string, or :drm:`#f`. *host* and
+     *service* can't both be :drm:`#f`.
    :parameter #key family-hint: Return only addresses of this family. The default is
      :const:`$af-unspec`, which means any.
    :parameter #key socktype-hint: Return only addresses for this type of socket. The default is
@@ -228,7 +228,7 @@ Addresses
    :parameter pointer-type: A variable that is bound to the type of the pointer. The size of the
      structure is ``size-of(referenced-type(pointer-type))``.
    :parameter address: An expression that returns a :class:`<socket-address>`.
-   :parameter port: An expression that returns an integer or ``#f``.
+   :parameter port: An expression that returns an integer or :drm:`#f`.
    :value #rest results: The values of the body.
 
 .. function:: sockaddr-address-and-port
