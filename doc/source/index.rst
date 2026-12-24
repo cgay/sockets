@@ -177,9 +177,10 @@ TCP sockets
    :keyword required address: The server's IP address or host name. If a host name has more
      than one address they are tried in order until one works.
    :keyword required port: The server's port.
-   :keyword timeout: The default timeout in seconds, or ``#f`` to wait forever. This
-     includes the time to connect. If there is more than one address to try, each gets an
-     equal share of the time that remains.
+   :keyword timeout: The initial :func:`socket-timeout` in seconds. The default is
+     ``#f``, which means to wait forever. This includes the time to connect. If
+     there is more than one address to try, each gets an equal share of the time that
+     remains.
 
    :conditions: If no address works, the error for the last one:
      :class:`<connection-refused-error>` if there is no server at the address,
@@ -198,8 +199,10 @@ TCP sockets
      addresses or ``"::"`` for all IPv6 addresses.
    :keyword required port: The port to listen on, or 0 to have the OS choose one. See
      :gf:`socket-port`.
-   :keyword backlog: The maximum number of connections waiting to be accepted.
-   :keyword timeout: The default timeout in seconds, or ``#f`` to wait forever.
+   :keyword backlog: The maximum number of connections waiting to be accepted. The
+     default is ``$somaxconn``, which depends on the OS.
+   :keyword timeout: The initial :func:`socket-timeout` in seconds. The default is
+     ``#f``, which means to wait forever.
 
    :conditions: :class:`<address-in-use-error>` if another socket is using the address and
      port.
@@ -228,7 +231,8 @@ reordered.
 
    :keyword required address: The server's IP address or host name.
    :keyword required port: The server's port.
-   :keyword timeout: The default timeout in seconds, or ``#f`` to wait forever.
+   :keyword timeout: The initial :func:`socket-timeout` in seconds. The default is
+     ``#f``, which means to wait forever.
 
    Making one doesn't contact the server, so it succeeds even if there isn't one.
 
@@ -243,7 +247,8 @@ reordered.
    :keyword required address: The local address on which to receive.
    :keyword required port: The local port, or 0 to have the OS choose one. See
      :gf:`socket-port`.
-   :keyword timeout: The default timeout in seconds, or ``#f`` to wait forever.
+   :keyword timeout: The initial :func:`socket-timeout` in seconds. The default is
+     ``#f``, which means to wait forever.
 
 Unix domain sockets
 -------------------
@@ -279,12 +284,14 @@ behind, and the next attempt to use the same address signals
    :superclasses: :class:`<server-socket>`
 
    :keyword required address: The pathname to create.
-   :keyword backlog: The maximum number of connections waiting to be accepted.
+   :keyword backlog: The maximum number of connections waiting to be accepted. The
+     default is ``$somaxconn``, which depends on the OS.
    :keyword remove-stale-file?: If true, and the pathname is a socket file that no socket is
      using any more, delete it and try again. A file that isn't a socket, or that belongs
      to a running server, is not deleted. The default is ``#f``, because if two servers
      start at the same moment one could delete the other's new file.
-   :keyword timeout: The default timeout in seconds, or ``#f`` to wait forever.
+   :keyword timeout: The initial :func:`socket-timeout` in seconds. The default is
+     ``#f``, which means to wait forever.
 
 .. class:: <unix-client-socket>
 
@@ -293,8 +300,8 @@ behind, and the next attempt to use the same address signals
    :superclasses: :class:`<client-socket>`
 
    :keyword required address: The pathname of the server.
-   :keyword timeout: The default timeout in seconds, or ``#f`` to wait forever. This
-     includes the time to connect.
+   :keyword timeout: The initial :func:`socket-timeout` in seconds. The default is
+     ``#f``, which means to wait forever. This includes the time to connect.
 
    If the server has too many connections waiting to be accepted, connecting waits on Linux,
    but on macOS it signals :class:`<connection-refused-error>`, as it does if there is no
@@ -309,7 +316,8 @@ behind, and the next attempt to use the same address signals
 
    :keyword required address: The pathname to create.
    :keyword remove-stale-file?: As for :class:`<unix-server-socket>`.
-   :keyword timeout: The default timeout in seconds, or ``#f`` to wait forever.
+   :keyword timeout: The initial :func:`socket-timeout` in seconds. The default is
+     ``#f``, which means to wait forever.
 
 .. class:: <unix-datagram-client-socket>
 
@@ -323,7 +331,8 @@ behind, and the next attempt to use the same address signals
      replies, and must be different for each client.
    :keyword remove-stale-file?: As for :class:`<unix-server-socket>`, but applies to
      ``local-address:``.
-   :keyword timeout: The default timeout in seconds, or ``#f`` to wait forever.
+   :keyword timeout: The initial :func:`socket-timeout` in seconds. The default is
+     ``#f``, which means to wait forever.
 
 Sending and receiving
 ---------------------
