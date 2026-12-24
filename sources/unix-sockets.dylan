@@ -207,7 +207,8 @@ define function call-when-ready
   if (deadline)
     wait();
   end;
-  iterate loop ()
+  // `ready?` is true if poll has just said that the descriptor is ready.
+  iterate loop (ready? :: <boolean> = (deadline ~== #f))
     c-clear-errno();
     let result :: <integer> = syscall();
     if (result >= 0)
@@ -216,20 +217,24 @@ define function call-when-ready
       let errno = c-errno();
       case
         errno == $eintr =>
-          loop();
+          loop(ready?);
         // EWOULDBLOCK is the same as EAGAIN on all supported platforms.
         errno == $eagain & (deadline | descriptor-nonblocking?(fd)) =>
-          if (poll?)
+          // When Linux is short of memory for sockets, poll says that a socket is ready for
+          // output but send fails. Without a pause this would be a busy loop, which takes time
+          // from whatever has to receive data so that memory is freed.
+          if (poll? & ~(ready? & events == $pollout))
             wait();
+            loop(#t);
           else
             pause-before-retry(syscall-name, deadline, timeout);
+            loop(#f);
           end;
-          loop();
         // This is how macOS says that the receiver's queue is full, even if the
         // descriptor is in blocking mode.
         errno == $enobufs & events == $pollout & unix-datagram-descriptor?(fd) =>
           pause-before-retry(syscall-name, deadline, timeout);
-          loop();
+          loop(#f);
         otherwise =>
           // Note that a blocking descriptor fails with EAGAIN when a timeout set with
           // the SO_RCVTIMEO or SO_SNDTIMEO option expires, which is signalled as a
