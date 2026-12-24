@@ -401,7 +401,7 @@ buffer. It's up to the caller to consume the data, as described under
 .. generic-function:: receive-byte
    :open:
 
-   Returns the next byte, from the input buffer if it has any data.
+   Returns the next byte from the input buffer if it has any data.
 
    :signature: receive-byte *socket* #key *timeout* => *byte*
    :parameter socket: An instance of :class:`<socket>`.
