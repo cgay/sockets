@@ -9,7 +9,8 @@ define function main ()
                Usage: %s address [port]
 
                Address may be a host name, an IP address, or a unix socket pathname.
-               If port is not supplied one will be chosen automatically.
+               If port is not supplied one will be chosen automatically. It is ignored
+               for a unix socket.
 
                """, application-name());
     exit-application(2);
@@ -21,10 +22,18 @@ define function main ()
   let addr = make(<socket-address>, string: address);
   let sock = #f;
   block ()
-    // TODO: make this work for unix sockets
-    sock := make(<tcp-server-socket>,
-                 address: addr,
-                 port: port);   // ignored for unix sockets
+    sock := if (instance?(addr, <unix-address>))
+              // If this server is killed it doesn't get to delete the socket's file, so
+              // delete it the next time the server is started.
+              make(<unix-server-socket>, address: addr, remove-stale-file?: #t)
+            else
+              make(<tcp-server-socket>, address: addr, port: port)
+            end;
+    format-out("Listening on %s\n",
+               host-port-string(sock, iff(instance?(addr, <unix-address>),
+                                          0,
+                                          sock.socket-port)));
+    force-out();
     while (#t)
       let (peer-socket, peer-addr, peer-port) = accept(sock);
       let peer-id = host-port-string(peer-addr, peer-port);
@@ -39,7 +48,7 @@ define function main ()
 end function;
 
 define function peer-top-level
-    (peer-socket :: <tcp-client-socket>, peer-id :: <string>)
+    (peer-socket :: <client-socket>, peer-id :: <string>)
   block ()
     iterate loop ()
       let nbytes = receive-bytes(peer-socket);
@@ -47,7 +56,9 @@ define function peer-top-level
         format-out("echoing %d bytes from %s\n", nbytes, peer-id);
         force-out();
         let buf = peer-socket.socket-input-buffer;
-        send-bytes(peer-socket, buf, start: buf.buffer-bpos end: buf.buffer-epos);
+        send-bytes(peer-socket, buf.buffer-data,
+                   start: buf.buffer-bpos, end: buf.buffer-epos);
+        buf.buffer-bpos := buf.buffer-epos; // consume the echoed data
         loop();
       end;
     end;

@@ -9,6 +9,7 @@ define library threaded-echo-client
 end library;
 
 define module threaded-echo-client
+  use common-dylan;
   use format-out;
   use sockets;
   use standard-io;

@@ -33,13 +33,18 @@ define function main ()
   format-out("Connected to %s\n", host-port-string(addr, port));
   format-out("""Enter "." on a line by itself to exit.\n""");
   force-out();
+  // A raw socket descriptor has no buffer of its own, so we supply one to receive-bytes.
+  let buf = make(<socket-buffer>);
   iterate loop ()
     let input = read-line(*standard-input*, on-end-of-stream: #f);
     if (input & input ~= ".")
       send-bytes(sock-fd, input);
-      let buffer = make(<byte-string>, size: input.size);
-      let nbytes = receive-bytes(sock-fd, buffer, fill-buffer?: #t);
-      format-out("Received echo: %s\n", copy-sequence(buffer, end: nbytes));
+      receive-bytes(sock-fd, buffer: buf, count: input.size);
+      format-out("Received echo: %s\n",
+                 map-as(<byte-string>, curry(as, <character>),
+                        copy-sequence(buf.buffer-data,
+                                      start: buf.buffer-bpos, end: buf.buffer-epos)));
+      buf.buffer-bpos := buf.buffer-epos; // consume the echo
       force-out();
       loop();
     end;

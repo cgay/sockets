@@ -24,7 +24,6 @@ define module socket-shared
       address-equal?,
       wildcard-address?,
       <unix-address>,
-        address-path,
       <ip-address>,
         <ipv4-address>,
         <ipv6-address>,
@@ -46,11 +45,28 @@ define module socket-shared
 
     // Non-streaming read/write uses receive/send teriminology because read/write is
     // taken by the streams APIs.
-    // not yet: peek-byte, receive-byte
     receive-line, receive-line-bounds, $crlf-only, $lf-only, $crlf-or-lf,
     receive-bytes,
     receive-byte,
-    send-bytes;
+    send-bytes,
+    $msg-dontroute, $msg-eor, $msg-oob, $msg-peek, $msg-waitall,
+
+    // Waiting and timeouts
+    <timeout>,
+    wait-for-socket,
+    shutdown,
+
+    // Errors
+    <socket-error>,
+      socket-error-errno,
+      socket-error-bytes-sent,
+    <address-in-use-error>,
+    <connection-refused-error>,
+    <connection-reset-error>,
+    <socket-timeout-error>,
+    <address-lookup-error>,
+      address-lookup-error-status,
+    <host-not-found-error>;
 end module socket-shared;
 
 // Low-level POSIX socket interface. This provides a slightly higher-level API than
@@ -73,41 +89,52 @@ define module posix-sockets
     c-inet-pton, inet-pton,     // presentation to network
     c-htons,                    // host to network short
     c-ntohs,                    // network to host short
-    c-getaddrinfo,
+    c-getaddrinfo, get-address-info,
+    <addrinfo>, <addrinfo*>, <addrinfo**>,
+      ai-flags, ai-flags-setter,
+      ai-family, ai-family-setter,
+      ai-socktype, ai-socktype-setter,
+      ai-protocol, ai-protocol-setter,
+      ai-addrlen, ai-addr, ai-canonname, ai-next,
+    address-info-socket-address,
+    c-gai-strerror,
     c-freeaddrinfo,
-    c-accept, posix-accept,     // conflicts with accept:sockets. FIXME
+    // posix-accept isn't named "accept" so that a module can use both this module and the
+    // sockets module, which exports accept.
+    c-accept, posix-accept,
     c-bind, bind,
     c-close,
     c-connect, connect,
     c-listen, listen,
     c-socket, socket,
-    c-recv,
-    c-send,
+    c-recv, c-recvfrom,
+    c-send, c-sendto,
+    c-getsockname,
     c-getsockopt, c-setsockopt,
+    c-shutdown, $shut-rd, $shut-wr, $shut-rdwr,
+    c-poll, <pollfd>, <pollfd*>, pollfd-fd, pollfd-events, pollfd-revents,
+      pollfd-fd-setter, pollfd-events-setter, pollfd-revents-setter,
+      $pollin, $pollpri, $pollout, $pollerr, $pollhup, $pollnval,
+    descriptor-nonblocking?, descriptor-nonblocking?-setter,
     c-errno,
     c-clear-errno,
-    c-h-errno,
-    c-clear-h-errno,
     c-strerror-r,
 
+    // Socket addresses in C
+    <sockaddr*>, <sockaddr-storage>, <sockaddr-storage*>,
+    sockaddr-address-and-port,
     with-sockaddr;
 
-/* Unimplemented POSIX calls:
+/* POSIX calls that have no binding here:
     accept4()
-    fcntl()
-    freeaddrinfo()
-    getaddrinfo()
     getnameinfo()
     getpeername()
-    getsockname()
-    poll()
     ppoll()
     pselect()
     read()
     recvmsg()
     select()
     sendmsg()
-    shutdown()
     sockatmark()
     socketpair()
     write()
@@ -139,16 +166,25 @@ define module sockets
     <tcp-server-socket>,
     <udp-client-socket>,
     <udp-server-socket>,
+    <unix-client-socket>,
+    <unix-server-socket>,
+    <unix-datagram-client-socket>,
+    <unix-datagram-server-socket>,
 
     socket-address,
     socket-port,
     socket-descriptor,
     socket-option, socket-option-setter,
+    socket-timeout, socket-timeout-setter,
     socket-input-buffer,
 
     accept,
+    with-socket,
 
-    <socket-error>,
+    // Streams
+    <socket-stream>,
+      stream-socket,
+
     <invalid-ip-address>,
 
     // Socket options
@@ -175,6 +211,7 @@ define module sockets
     $tcp-enable-ecn,
     $tcp-fastopen,
     $tcp-keepalive,
+    $tcp-keepidle,
     $tcp-keepcnt,
     $tcp-keepintvl,
     $tcp-maxseg,
@@ -190,23 +227,43 @@ end module sockets;
 
 define module sockets-impl
   use socket-shared;
-  use posix-sockets,
-    rename: { accept => %accept };
+  use posix-sockets;
   use sockets;
 
   use byte-storage;
   use byte-vector;
   use c-ffi;
   use common-dylan;
-  use format-out;               // temp
+  use format,
+    import: { format-to-string };
   use locators;
   use operating-system;
   use print;
+  use streams,
+    import: { <buffer>,
+              <byte-character>,
+              buffer-dirty?-setter,
+              buffer-end, buffer-end-setter,
+              buffer-next, buffer-next-setter,
+              buffer-size,
+              buffer-start, buffer-start-setter,
+              copy-into-buffer!,
+              do-force-output-buffers,
+              do-next-input-buffer,
+              force-output,
+              force-output-buffers,
+              get-input-buffer,
+              stream-at-end?,
+              stream-input-available?,
+              stream-open?,
+              synchronize-output };
+  use streams-internals,
+    import: { <double-buffered-stream>,
+              <general-typed-stream>,
+              readable?,
+              stream-input-buffer, stream-input-buffer-setter,
+              stream-output-buffer, stream-output-buffer-setter,
+              writable? };
   use strings;
   use uncommon-utils;
-
-  // For the test suite
-  export
-    <sockaddr-in>,
-    <sockaddr-in6>;
 end module sockets-impl;

@@ -14,7 +14,6 @@ define module udp-echo-client
   use sockets;
   use standard-io;
   use streams;
-  use threads;
   use uncommon-dylan;
   use uncommon-utils;
 end module;

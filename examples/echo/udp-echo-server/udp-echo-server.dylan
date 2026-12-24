@@ -1,6 +1,7 @@
 Module: udp-echo-server
 
-// This example demonstrates a UDP echo server that spawns a thread per connection.
+// This example demonstrates a UDP echo server. UDP has no connections, so one thread and one
+// socket serve all clients.
 
 define function main ()
   let args = application-arguments();
@@ -16,7 +17,7 @@ define function main ()
   end;
   let sock = #f;
   block ()
-    sock := make(<udp-server-socket>, address: args[0]);
+    sock := make(<udp-server-socket>, address: args[0], port: 0);
     format-out("Listening on %s.\n", host-port-string(sock, sock.socket-port));
     force-out();
     while (#t)
@@ -25,10 +26,11 @@ define function main ()
       let buf = sock.socket-input-buffer;
       let data = copy-seq(buf.buffer-data,
                           start: buf.buffer-bpos, end: buf.buffer-epos);
+      buf.buffer-bpos := buf.buffer-epos; // consume the datagram
       format-out("Received %d bytes from %s: %=\n",
                  nbytes,
                  host-port-string(peer-addr, peer-port),
-                 data)
+                 data);
       force-out();
       send-bytes(sock, data, address: peer-addr, port: peer-port);
     end;
