@@ -44,23 +44,17 @@ jobs:
       - name: Build everything
         run: deft build --all
 
-      - name: Build test runner
-        run: deft build testworks-run
-
-      # The test suite is a shared library, which `deft test` doesn't run.
+      # `deft test` succeeds even if tests fail, so "Publish test report" checks for failures.
       - name: Run sockets-test-suite
-        run: |
-          case "$(uname -s)" in
-            Darwin) suite=libsockets-test-suite.dylib ;;
-            *)      suite=libsockets-test-suite.so ;;
-          esac
-          _build/bin/testworks-run --load "$suite" --report surefire --report-file _build/TEST-sockets.xml
+        run: deft test sockets-test-suite -- --report surefire --report-file _build/TEST-sockets.xml
 
       - name: Publish test report
         if: success() || failure()
         uses: mikepenz/action-junit-report@v4
         with:
           report_paths: '**/_build/TEST-*.xml'
+          fail_on_failure: true
+          require_tests: true
 
   # GitHub has no FreeBSD runners, so this job uses a virtual machine.
   freebsd:
@@ -84,11 +78,8 @@ jobs:
             export PATH="/opt/opendylan-${version}/bin:$PATH"
             deft update
             deft build --all
-            deft build testworks-run
-            # Files are only copied back from the virtual machine if this script succeeds, so
-            # let it succeed and check for test failures after the report is published.
-            _build/bin/testworks-run --load libsockets-test-suite.so --report surefire --report-file _build/TEST-sockets.xml \
-              || touch _build/test-suite-failed
+            # `deft test` succeeds even if tests fail, so "Publish test report" checks for failures.
+            deft test sockets-test-suite -- --report surefire --report-file _build/TEST-sockets.xml
 
       - name: Publish test report
         if: success() || failure()
@@ -96,6 +87,5 @@ jobs:
         with:
           check_name: JUnit Test Report (FreeBSD)
           report_paths: '**/_build/TEST-*.xml'
-
-      - name: Check for test failures
-        run: test ! -e _build/test-suite-failed
+          fail_on_failure: true
+          require_tests: true
