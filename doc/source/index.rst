@@ -462,7 +462,8 @@ buffer. It's up to the caller to consume the data, as described under
 .. constant:: $lf-only
 
    An ``eol-rule:`` argument that means that a line ends with LF. A CR before it is part of the
-   line.
+   line. Note that this rule means lines ending in ``\r\n`` will contain a trailing ``\r``
+   character.
 
 .. generic-function:: shutdown
    :open:
