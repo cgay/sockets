@@ -413,7 +413,8 @@ buffer. It's up to the caller to consume the data, as described under
 .. generic-function:: receive-line
    :open:
 
-   Returns the next line.
+   Returns the next line, excluding any ``\r`` or ``\n`` characters based on what *eol-rule* was
+   used.
 
    :signature: receive-line *socket* #key *eol-rule* *timeout* => *line* *newline?*
    :parameter socket: An instance of :class:`<socket>`.
@@ -433,7 +434,8 @@ buffer. It's up to the caller to consume the data, as described under
    :open:
 
    Like :gf:`receive-line`, but returns the location of the line in the input buffer rather
-   than copying it.
+   than copying it. The location excludes any ``\r`` or ``\n`` characters based on what
+   *eol-rule* was used.
 
    :signature: receive-line-bounds *socket* #key *eol-rule* *timeout* => *data* *bpos* *epos* *newline?*
    :parameter socket: An instance of :class:`<socket>`.
