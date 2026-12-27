@@ -3,7 +3,6 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/time.h>
-#include <time.h>
 #include <unistd.h>
 
 /* All definitions that are intended to be called by Dylan code should begin with
@@ -35,14 +34,6 @@ int sockets_set_nonblocking (int fd, int nonblocking) {
     return -1;
   flags = nonblocking ? (flags | O_NONBLOCK) : (flags & ~O_NONBLOCK);
   return fcntl(fd, F_SETFL, flags);
-}
-
-/* Milliseconds from an arbitrary fixed point, unaffected by changes to the system
-   clock. Used to compute timeout deadlines. */
-long sockets_monotonic_milliseconds (void) {
-  struct timespec ts;
-  clock_gettime(CLOCK_MONOTONIC, &ts);
-  return (long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
 }
 
 /* struct timeval's member types differ between platforms, so SO_RCVTIMEO and

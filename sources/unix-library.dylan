@@ -6,6 +6,7 @@ define library sockets
   use io;
   use strings;
   use system;
+  use time;
   use uncommon-dylan;
 
   export
@@ -265,5 +266,7 @@ define module sockets-impl
               stream-output-buffer, stream-output-buffer-setter,
               writable? };
   use strings;
+  use time,
+    import: { monotonic-nanoseconds };
   use uncommon-utils;
 end module sockets-impl;
