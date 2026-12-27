@@ -7,7 +7,7 @@
     "dev-dependencies": [ "testworks" ],
     "description": "Sockets library",
     "name": "sockets",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "url": "https://github.com/cgay/sockets",
     "keywords": [ "network" ],
     "contact": "https://github.com/cgay/sockets/issues",
