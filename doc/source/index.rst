@@ -7,7 +7,9 @@ A sockets library for Dylan.
    :maxdepth: 2
    :caption: Contents:
 
+   tls-sockets
    posix-sockets
+   socket-extensions
 
 .. current-library:: sockets
 .. current-module:: sockets
@@ -45,7 +47,7 @@ To use the functions that work on Dylan streams, such as ``read-line`` and ``for
 `Streams`_.
 
 The library also has a ``posix-sockets`` module, a thin layer over the C functions. See
-:doc:`posix-sockets`. Several functions in the ``sockets`` module accept a socket descriptor,
+:doc:`posix-sockets`. For encrypted connections see :doc:`tls-sockets`. Several functions in the ``sockets`` module accept a socket descriptor,
 an integer, in place of a :class:`<socket>` so that they can be used with that module.
 
 Sockets
@@ -73,6 +75,7 @@ Sockets
    :class:`<socket-stream>`.
 
 .. class:: <client-socket>
+   :open:
    :abstract:
 
    A socket that communicates with one peer. Clients make them to connect to a server, and

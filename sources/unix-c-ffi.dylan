@@ -351,11 +351,6 @@ define c-function c-set-nonblocking
   result status :: <c-int>;     // 0 = success, -1 = error
 end c-function;
 
-define c-function c-monotonic-milliseconds
-  c-name: "sockets_monotonic_milliseconds";
-  result milliseconds :: <c-signed-long>;
-end c-function;
-
 define c-function c-get-timeval-option
   c-name: "sockets_get_timeval_option";
   parameter fd           :: <c-int>;

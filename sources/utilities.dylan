@@ -4,7 +4,7 @@ Module: sockets-impl
 // The superclass of all errors signalled by this library. When the error is caused by a
 // failed system call, socket-error-errno holds the C errno value; otherwise it is #f.
 // A few common errno values have their own subclasses, below.
-define class <socket-error> (<simple-error>)
+define open class <socket-error> (<simple-error>)
   constant slot socket-error-errno :: false-or(<integer>) = #f,
     init-keyword: errno:;
   // If the error was signalled by send-bytes, the number of bytes it had already sent,
@@ -16,6 +16,12 @@ end class;
 define function socket-error-bytes-sent
     (err :: <socket-error>) => (nbytes :: false-or(<integer>))
   err.%bytes-sent
+end function;
+
+define function socket-error-bytes-sent-setter
+    (nbytes :: false-or(<integer>), err :: <socket-error>)
+ => (nbytes :: false-or(<integer>))
+  err.%bytes-sent := nbytes
 end function;
 
 define function socket-error (format-string :: <string>, #rest format-args)

@@ -16,7 +16,11 @@ The library exports two modules:
 * `posix-sockets` is a thin layer over the C functions. See
   [doc/source/posix-sockets.rst](doc/source/posix-sockets.rst).
 
-There are example clients and servers in [examples/echo](examples/echo).
+A separate library, `tls-sockets`, adds encryption (TLS) to connections, using OpenSSL. See
+[doc/source/tls-sockets.rst](doc/source/tls-sockets.rst).
+
+There are example clients and servers in [examples/echo](examples/echo) and
+[examples/tls](examples/tls).
 
 Full documentation can be found here: https://package.opendylan.org/sockets
 
@@ -32,6 +36,17 @@ directory. The first installs the libraries that this one depends on.
 ```shell
 deft update
 deft test sockets-test-suite
+deft test tls-sockets-test-suite
+```
+
+Only `tls-sockets` needs OpenSSL, version 1.1.1 or later, with its headers. On Debian and Ubuntu
+that is the `libssl-dev` package. FreeBSD includes it. On macOS, install it with Homebrew, and say
+where it is before building:
+
+```shell
+brew install openssl@3
+export CPATH="$(brew --prefix openssl@3)/include"
+export LIBRARY_PATH="$(brew --prefix openssl@3)/lib"
 ```
 
 One test needs Internet access, to look up a host name.

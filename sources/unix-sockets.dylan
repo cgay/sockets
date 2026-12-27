@@ -104,12 +104,18 @@ end macro;
 // example, when two threads accept on the same server socket, or when Linux discards a
 // UDP datagram with a bad checksum.) A blocking wait is a poll with no timeout.
 
+// Return the number of milliseconds since an arbitrary fixed point, unaffected by changes to
+// the system clock.
+define function monotonic-milliseconds () => (milliseconds :: <integer>)
+  floor/(monotonic-nanoseconds(), 1000000)
+end function;
+
 // Return the time, in milliseconds on the monotonic clock, when a timeout of `timeout`
 // seconds that starts now expires, or #f if there is no timeout.
 define function timeout-deadline (timeout :: <timeout>) => (deadline :: false-or(<integer>))
   check-timeout(timeout);
   if (timeout)
-    c-monotonic-milliseconds() + ceiling(timeout * 1000)
+    monotonic-milliseconds() + ceiling(timeout * 1000)
   end
 end function;
 
@@ -121,7 +127,7 @@ define constant $max-poll-milliseconds = 2147483647;
 define function deadline-milliseconds
     (deadline :: false-or(<integer>)) => (milliseconds :: <integer>)
   if (deadline)
-    min(max(0, deadline - c-monotonic-milliseconds()), $max-poll-milliseconds)
+    min(max(0, deadline - monotonic-milliseconds()), $max-poll-milliseconds)
   else
     -1
   end
@@ -260,7 +266,7 @@ define function pause-before-retry
   if (deadline & deadline-milliseconds(deadline) == 0)
     socket-timeout-error(operation, timeout);
   end;
-  let resume = c-monotonic-milliseconds() + $retry-milliseconds;
+  let resume = monotonic-milliseconds() + $retry-milliseconds;
   // poll ignores a descriptor of -1, so this just waits.
   poll-descriptor(-1, 0, iff(deadline, min(deadline, resume), resume));
 end function;
@@ -805,7 +811,7 @@ define function receive-urgent-when-ready
   iterate loop ()
     // Check this first, in case urgent data and then end of input arrive after the call.
     let end-of-input?
-      = logand(poll-descriptor(fd, logior($pollin, $pollrdhup), c-monotonic-milliseconds()),
+      = logand(poll-descriptor(fd, logior($pollin, $pollrdhup), monotonic-milliseconds()),
                logior($pollhup, $pollrdhup)) ~= 0;
     c-clear-errno();
     let result :: <integer> = syscall();

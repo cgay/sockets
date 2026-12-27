@@ -6,11 +6,13 @@ define library sockets
   use io;
   use strings;
   use system;
+  use time;
   use uncommon-dylan;
 
   export
     sockets,                    // High level API
-    posix-sockets;              // Low level POSIX API.
+    posix-sockets,              // Low level POSIX API.
+    socket-extensions;          // For libraries that define classes of sockets.
 end library;
 
 // This module is separated out so that its names can be exported from both sockets and
@@ -225,10 +227,26 @@ define module sockets
     $udp-nocksum;
 end module sockets;
 
+// For use by libraries that define their own subclasses of <client-socket>, such as
+// tls-sockets.
+define module socket-extensions
+  create
+    buffer-ensure-space,
+    close-quietly,
+    deadline-timeout,
+    release-descriptor,
+    socket-error,
+    socket-error-bytes-sent-setter,
+    socket-timeout-error,
+    timeout-deadline,
+    unix-socket-error;
+end module socket-extensions;
+
 define module sockets-impl
   use socket-shared;
   use posix-sockets;
   use sockets;
+  use socket-extensions;
 
   use byte-storage;
   use byte-vector;
@@ -265,5 +283,7 @@ define module sockets-impl
               stream-output-buffer, stream-output-buffer-setter,
               writable? };
   use strings;
+  use time,
+    import: { monotonic-nanoseconds };
   use uncommon-utils;
 end module sockets-impl;

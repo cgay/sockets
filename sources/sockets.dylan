@@ -99,6 +99,14 @@ define function socket-descriptor
     | (error? & socket-error("%= is closed", sock))
 end function;
 
+// Take the descriptor from `sock`, which is then closed as far as its users can tell. The
+// caller becomes responsible for closing the descriptor.
+define function release-descriptor (sock :: <socket>) => (fd :: <uint>)
+  let fd = socket-descriptor(sock);
+  sock.%descriptor := #f;
+  fd
+end function;
+
 // Close sock without signalling an error. This is for cleaning up after an error has
 // already been signalled, when an error from close would hide the original one.
 define function close-quietly (sock :: <socket>) => ()
@@ -154,7 +162,9 @@ define constant <socket-designator>
 
 // Client sockets are for initiating a connection to a service and also are returned from
 // calls to `accept`. (We'll see if a separate <peer-socket> is useful for the latter.)
-define abstract class <client-socket> (<socket>)
+//
+// This is open so that a socket can be put on top of another, as in the tls-sockets library.
+define open abstract class <client-socket> (<socket>)
 end class;
 
 define abstract class <server-socket> (<socket>)

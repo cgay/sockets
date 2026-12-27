@@ -40,6 +40,14 @@ jobs:
       - name: Install dependencies
         run: deft update
 
+      # Ubuntu has it already. The compiler and the linker look in the directories in these variables.
+      - name: Install OpenSSL
+        if: runner.os == 'macOS'
+        run: |
+          brew install openssl@3
+          echo "CPATH=$(brew --prefix openssl@3)/include" >> "$GITHUB_ENV"
+          echo "LIBRARY_PATH=$(brew --prefix openssl@3)/lib" >> "$GITHUB_ENV"
+
       # This includes the examples and benchmarks, to make sure that they compile.
       - name: Build everything
         run: deft build --all
@@ -47,6 +55,9 @@ jobs:
       # `deft test` succeeds even if tests fail, so "Publish test report" checks for failures.
       - name: Run sockets-test-suite
         run: deft test sockets-test-suite -- --report surefire --report-file _build/TEST-sockets.xml
+
+      - name: Run tls-sockets-test-suite
+        run: deft test tls-sockets-test-suite -- --report surefire --report-file _build/TEST-tls-sockets.xml
 
       - name: Publish test report
         if: success() || failure()
@@ -63,7 +74,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Build and run sockets-test-suite
+      - name: Build and run the test suites
         uses: vmactions/freebsd-vm@v1
         with:
           # The FreeBSD release that the Open Dylan binaries were built on.
@@ -80,6 +91,7 @@ jobs:
             deft build --all
             # `deft test` succeeds even if tests fail, so "Publish test report" checks for failures.
             deft test sockets-test-suite -- --report surefire --report-file _build/TEST-sockets.xml
+            deft test tls-sockets-test-suite -- --report surefire --report-file _build/TEST-tls-sockets.xml
 
       - name: Publish test report
         if: success() || failure()
