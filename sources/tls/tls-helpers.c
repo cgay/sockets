@@ -6,6 +6,7 @@
 #include <string.h>
 #include <strings.h>
 
+#include <openssl/crypto.h>
 #include <openssl/err.h>
 #include <openssl/ssl.h>
 #include <openssl/x509v3.h>
@@ -186,6 +187,13 @@ static int no_password (char *buf, int size, int rwflag, void *arg) {
 
 /* Must be called before the other functions, by one thread. Returns 0 if there is an error. */
 int tls_initialize (void) {
+  /* By default OpenSSL frees everything it uses when the program exits, although other threads may
+     still be using it, and that can crash. The system frees it all in any case. */
+#ifdef OPENSSL_INIT_NO_ATEXIT
+  if (!OPENSSL_init_crypto(OPENSSL_INIT_NO_ATEXIT, NULL)) {
+    return 0;
+  }
+#endif
   data_index = SSL_CTX_get_ex_new_index(0, NULL, NULL, NULL, free_data);
   return data_index >= 0;
 }
