@@ -231,6 +231,24 @@ define test test-verification ()
   assert-instance?(<tls-socket>, client-result(client-context: careless, host-name: "a.b"));
 end test;
 
+// If certificates aren't checked, other errors aren't blamed on them.
+define test test-error-without-verification ()
+  call-with-tls-pair
+    (method (client, peer)
+       send-bytes(peer, "x");
+       assert-equal(1, receive-bytes(client));
+       // This makes the peer's OpenSSL send an alert, since version 3.
+       shutdown(peer.socket-descriptor, #"input");
+       assert-signals(<tls-truncation-error>, receive-bytes(peer),
+                      "end of input without warning is an error");
+       close(peer, abort?: #t);
+       let err = value-or-error(curry(receive-bytes, client));
+       assert-instance?(<tls-error>, err);
+       assert-false(instance?(err, <tls-certificate-error>), "%s", err);
+     end,
+     client-context: make(<tls-client-context>, verify?: #f));
+end test;
+
 define test test-start-tls-arguments ()
   local method start (context, #rest options)
           call-with-tcp-pair(method (client, peer)

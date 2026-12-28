@@ -360,10 +360,11 @@ int tls_version (SSL *ssl, char *buffer, int size) {
   return store(buffer, size, version, strlen(version));
 }
 
-/* What was wrong with the server's certificate. Returns 0 if nothing was. */
+/* What was wrong with the server's certificate. Returns 0 if nothing was, or if it doesn't matter
+   because certificates aren't checked. OpenSSL has a result even then. */
 int tls_certificate_problem (SSL *ssl, char *buffer, int size) {
   long status = SSL_get_verify_result(ssl);
-  if (status == X509_V_OK) {
+  if (status == X509_V_OK || SSL_get_verify_mode(ssl) == SSL_VERIFY_NONE) {
     return 0;
   } else {
     const char *problem = X509_verify_cert_error_string(status);
